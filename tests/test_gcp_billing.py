@@ -126,6 +126,7 @@ class GcpBillingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sa_path = Path(tmp) / 'gcp_billing_sa.json'
             sa_path.write_text(json.dumps(_generate_test_sa()), encoding='utf-8')
+            captured_queries = []
 
             class FakeOpener:
                 def open(self, req, timeout=15):
@@ -133,7 +134,7 @@ class GcpBillingTests(unittest.TestCase):
                     if 'oauth2.googleapis.com' in url:
                         return _FakeResponse({'access_token': 'tok-456', 'expires_in': 3600})
                     if url.endswith('/datasets/billing_export'):
-                        return _FakeResponse({'location': 'asia-northeast1'})
+                        return _FakeResponse({'location': 'US'})
                     if '/tables' in url:
                         return _FakeResponse({
                             'tables': [
@@ -141,17 +142,24 @@ class GcpBillingTests(unittest.TestCase):
                             ]
                         })
                     if url.endswith('/queries'):
+                        body = json.loads(req.data.decode('utf-8'))
+                        captured_queries.append(body['query'])
                         return _FakeResponse({
                             'jobComplete': True,
                             'rows': [{
                                 'f': [
                                     {'v': 'JPY'},
-                                    {'v': '125.5000'},
-                                    {'v': '-125.5000'},
-                                    {'v': '0.0000'},
-                                    {'v': '42.1000'},
-                                    {'v': '8'},
-                                    {'v': '2026-11-27 08:30:00+00'},
+                                    {'v': '138.6769'},
+                                    {'v': '-138.6769'},
+                                    {'v': '-128.8207'},
+                                    {'v': '-9.8562'},
+                                    {'v': '-0.000002'},
+                                    {'v': '0.0'},
+                                    {'v': '727.0'},
+                                    {'v': '73.0'},
+                                    {'v': '277'},
+                                    {'v': '2026-11-28 22:39:43.966500+00'},
+                                    {'v': '202611'},
                                 ]
                             }],
                         })
@@ -167,12 +175,29 @@ class GcpBillingTests(unittest.TestCase):
                 )
             self.assertEqual(status, 200)
             self.assertTrue(payload['available'])
+            self.assertEqual(len(captured_queries), 1)
+            sql = captured_queries[0]
+            self.assertIn("service.description = 'Gemini API' AND cost_type = 'regular'", sql)
+            self.assertIn("cost_type = 'adjustment'", sql)
+            self.assertIn("cost_type = 'tax'", sql)
+            self.assertNotIn('LEFT JOIN UNNEST(credits)', sql)
+
             self.assertEqual(payload['currency'], 'JPY')
-            self.assertEqual(payload['monthGross'], 125.5)
-            self.assertEqual(payload['monthCredits'], 125.5)
+            self.assertEqual(payload['invoiceMonth'], '2026-11')
+            self.assertEqual(payload['apiGross'], 138.6769)
+            self.assertEqual(payload['apiCredits'], 138.6769)
+            self.assertEqual(payload['apiPromoCredits'], 128.8207)
+            self.assertEqual(payload['apiDiscountCredits'], 9.8562)
+            self.assertEqual(payload['apiNet'], 0.0)
+            self.assertEqual(str(payload['apiNet']), '0.0')
+            self.assertEqual(payload['todayApiGross'], 0.0)
+            self.assertEqual(payload['billAdjustment'], 727.0)
+            self.assertEqual(payload['billTax'], 73.0)
+            self.assertEqual(payload['monthGross'], 138.6769)
+            self.assertEqual(payload['monthCredits'], 138.6769)
             self.assertEqual(payload['monthNet'], 0.0)
-            self.assertEqual(payload['todayGross'], 42.1)
-            self.assertEqual(payload['rowCount'], 8)
+            self.assertEqual(payload['todayGross'], 0.0)
+            self.assertEqual(payload['rowCount'], 277)
             self.assertEqual(payload['tableId'], 'gcp_billing_export_v1_01ABCD_EF2345')
 
 

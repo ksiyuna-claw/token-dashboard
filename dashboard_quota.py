@@ -811,6 +811,11 @@ def _bq_request(url, access_token, body=None, opener=_PROXY_OPENER, timeout=15):
         return json.loads(resp.read())
 
 
+def _clean_billing_amount(value):
+    rounded = round(value, 4)
+    return 0.0 if abs(rounded) < 1e-4 else rounded
+
+
 def fetch_gcp_billing(
     sa_path,
     provider_id='google_billing',
@@ -861,12 +866,17 @@ def fetch_gcp_billing(
         sql = (
             "SELECT "
             "ANY_VALUE(currency) AS currency, "
-            "ROUND(SUM(cost), 4) AS gross_cost, "
-            "ROUND(SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)), 4) AS credits_amount, "
-            "ROUND(SUM(cost) + SUM(IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0)), 4) AS net_cost, "
-            "ROUND(SUM(IF(DATE(usage_start_time, 'Asia/Shanghai') = CURRENT_DATE('Asia/Shanghai'), cost, 0)), 4) AS today_gross, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular', cost, 0)), 4) AS api_gross, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular', IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0), 0)), 4) AS api_credits, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular', IFNULL((SELECT SUM(IF(c.type = 'PROMOTION', c.amount, 0)) FROM UNNEST(credits) c), 0), 0)), 4) AS api_promo_credits, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular', IFNULL((SELECT SUM(IF(c.type = 'DISCOUNT', c.amount, 0)) FROM UNNEST(credits) c), 0), 0)), 4) AS api_discount_credits, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular', cost + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0), 0)), 4) AS api_net, "
+            "ROUND(SUM(IF(service.description = 'Gemini API' AND cost_type = 'regular' AND DATE(usage_start_time, 'Asia/Shanghai') = CURRENT_DATE('Asia/Shanghai'), cost, 0)), 4) AS today_api_gross, "
+            "ROUND(SUM(IF(cost_type = 'adjustment', cost + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0), 0)), 4) AS adjustment_cost, "
+            "ROUND(SUM(IF(cost_type = 'tax', cost + IFNULL((SELECT SUM(c.amount) FROM UNNEST(credits) c), 0), 0)), 4) AS tax_cost, "
             "COUNT(*) AS row_count, "
-            "MAX(CAST(export_time AS STRING)) AS last_export_time "
+            "MAX(CAST(export_time AS STRING)) AS last_export_time, "
+            "MAX(invoice.month) AS invoice_month "
             f"FROM `{proj}.{dataset}.{table_id}` "
             "WHERE invoice.month = FORMAT_DATE('%Y%m', CURRENT_DATE('Asia/Shanghai'))"
         )
@@ -897,15 +907,25 @@ def fetch_gcp_billing(
                 return 0.0
 
         currency = str(_cell(0) or 'USD').upper()
-        gross_cost = round(_float_cell(1), 4)
-        credits_raw = _float_cell(2)
-        net_cost = round(_float_cell(3), 4)
-        today_gross = round(_float_cell(4), 4)
+        api_gross = _clean_billing_amount(_float_cell(1))
+        api_credits = _clean_billing_amount(max(0.0, -_float_cell(2)))
+        api_promo_credits = _clean_billing_amount(max(0.0, -_float_cell(3)))
+        api_discount_credits = _clean_billing_amount(max(0.0, -_float_cell(4)))
+        api_net = _clean_billing_amount(_float_cell(5))
+        today_api_gross = _clean_billing_amount(_float_cell(6))
+        bill_adjustment = _clean_billing_amount(_float_cell(7))
+        bill_tax = _clean_billing_amount(_float_cell(8))
         try:
-            row_count = int(_cell(5) or 0)
+            row_count = int(_cell(9) or 0)
         except (TypeError, ValueError):
             row_count = 0
-        last_export_time = _cell(6)
+        last_export_time = _cell(10)
+        raw_month = str(_cell(11) or '').strip()
+        if re.match(r'^\d{6}$', raw_month):
+            invoice_month = f'{raw_month[:4]}-{raw_month[4:6]}'
+        else:
+            tz_sh = datetime.timezone(datetime.timedelta(hours=8))
+            invoice_month = datetime.datetime.fromtimestamp(now_fn(), tz_sh).strftime('%Y-%m')
 
         return {
             'available': True,
@@ -913,11 +933,20 @@ def fetch_gcp_billing(
             'dataset': dataset,
             'tableId': table_id,
             'location': location,
+            'invoiceMonth': invoice_month,
             'currency': currency,
-            'monthGross': gross_cost,
-            'monthCredits': round(max(0.0, -credits_raw), 4),
-            'monthNet': net_cost,
-            'todayGross': today_gross,
+            'apiGross': api_gross,
+            'apiCredits': api_credits,
+            'apiPromoCredits': api_promo_credits,
+            'apiDiscountCredits': api_discount_credits,
+            'apiNet': api_net,
+            'todayApiGross': today_api_gross,
+            'billAdjustment': bill_adjustment,
+            'billTax': bill_tax,
+            'monthGross': api_gross,
+            'monthCredits': api_credits,
+            'monthNet': api_net,
+            'todayGross': today_api_gross,
             'rowCount': row_count,
             'lastExportTime': str(last_export_time) if last_export_time else None,
         }

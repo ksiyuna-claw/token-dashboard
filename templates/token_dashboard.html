@@ -22,6 +22,15 @@
   .ag-col { min-width: 0; }
   .ag-col + .ag-col { border-left: 1px solid rgba(48,54,61,0.55); padding-left: 20px; }
   .ag-footer-credits { margin-top: 4px; border-top: 1px solid rgba(48,54,61,0.5); }
+  .gcp-breakdown { padding: 4px 0 6px; border-bottom: 1px solid rgba(48,54,61,0.5); }
+  .gcp-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 12px; }
+  .gcp-k { color: var(--dim); }
+  .gcp-v { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .gcp-v-green { color: var(--green); }
+  .gcp-sub { font-size: 10px; color: var(--dim); text-align: right; margin: -1px 0 2px; }
+  .gcp-sep { border-top: 1px dashed rgba(48,54,61,0.65); margin: 5px 0 4px; }
+  .gcp-foot { border: none; padding: 8px 0 0; gap: 8px; flex-wrap: wrap; }
+  .gcp-note { font-size: 10px; color: var(--dim); }
   @media (max-width: 900px) {
     .provider-grid { grid-template-columns: 1fr; }
     .provider-grid > .card, .provider-grid > .card.card-wide, .provider-grid > .card.card-half, .provider-grid > .card.card-quarter { grid-column: auto; }
@@ -835,7 +844,7 @@ async function fetchProviderQuotas() {
           cards.push(renderNoQuota(p.label, host, 'API返回异常'));
         }
       } else if (p.quotaType === 'gcp_billing') {
-        const dsLabel = 'BigQuery 账单 · ' + (j.dataset || 'billing_export');
+        const dsLabel = 'BigQuery 账单 · ' + (j.invoiceMonth ? (j.invoiceMonth + ' · ') : '') + (j.dataset || 'billing_export');
         if (j.error) {
           cards.push(renderNoQuota(p.label, dsLabel, '获取失败: ' + j.error, { extraClass: qCls }));
         } else if (j.available === false) {
@@ -847,24 +856,56 @@ async function fetchProviderQuotas() {
         } else if (j.available === true) {
           const cur = String(j.currency || 'USD').toUpperCase();
           const sym = (cur === 'JPY' || cur === 'CNY') ? '¥' : '$';
-          const gross = Number(j.monthGross);
-          const credits = Number(j.monthCredits);
-          const net = Number(j.monthNet);
-          const today = Number(j.todayGross);
-          if (!isFinite(gross) || !isFinite(net)) {
+          const apiGross = Number(j.apiGross != null ? j.apiGross : j.monthGross);
+          const apiCredits = Number(j.apiCredits != null ? j.apiCredits : (j.monthCredits != null ? j.monthCredits : 0));
+          const apiNet = Number(j.apiNet != null ? j.apiNet : j.monthNet);
+          const todayApi = Number(j.todayApiGross != null ? j.todayApiGross : (j.todayGross != null ? j.todayGross : 0));
+          const billAdjustment = Number(j.billAdjustment != null ? j.billAdjustment : 0);
+          const billTax = Number(j.billTax != null ? j.billTax : 0);
+          const promoCredits = (j.apiPromoCredits != null) ? Number(j.apiPromoCredits) : null;
+          const discountCredits = (j.apiDiscountCredits != null) ? Number(j.apiDiscountCredits) : null;
+          if (!isFinite(apiGross) || !isFinite(apiNet) || !isFinite(billAdjustment) || !isFinite(billTax)) {
             cards.push(renderNoQuota(p.label, dsLabel, '账单数值异常', { extraClass: qCls }));
           } else {
-            const todayPart = (isFinite(today) && today > 0) ? (' · 今日 ' + sym + today.toFixed(2)) : '';
-            const subDetail = '赠金抵扣 ' + sym + (isFinite(credits) ? credits.toFixed(2) : '0.00') + ' · 净扣 ' + sym + net.toFixed(2) + todayPart;
-            const tagHtml = net > 0
-              ? '<span class="tag tag-yellow">已扣预付</span>'
-              : '<span class="tag tag-green">赠金覆盖</span>';
+            const cleanZero = v => Math.abs(v) < 0.005 ? 0 : v;
+            const fmtAmt = v => {
+              const n = cleanZero(v);
+              return (n < 0 ? '-' : '') + sym + Math.abs(n).toFixed(2);
+            };
+            const grossClean = cleanZero(apiGross);
+            const netClean = cleanZero(apiNet);
+            const creditsVal = (isFinite(apiCredits) && cleanZero(apiCredits) > 0) ? cleanZero(apiCredits) : 0;
+            const creditsText = creditsVal > 0 ? ('-' + sym + creditsVal.toFixed(2)) : (sym + '0.00');
+            let creditDetailHtml = '';
+            if (promoCredits != null && discountCredits != null && isFinite(promoCredits) && isFinite(discountCredits)) {
+              const parts = [];
+              if (cleanZero(promoCredits) > 0) parts.push('促销赠金 ' + fmtAmt(promoCredits));
+              if (cleanZero(discountCredits) > 0) parts.push('折扣 ' + fmtAmt(discountCredits));
+              if (parts.length) {
+                creditDetailHtml = '<div class="gcp-sub">' + mEsc(parts.join(' + ')) + '</div>';
+              }
+            }
+            const todaySubHtml = (isFinite(todayApi) && cleanZero(todayApi) > 0)
+              ? '<div class="sub">今日 ' + mEsc(fmtAmt(todayApi)) + '</div>'
+              : '';
+            const tagHtml = (grossClean > 0 && netClean <= 0 && creditsVal > 0)
+              ? '<span class="tag tag-green">赠金与折扣全额抵扣</span>'
+              : (netClean > 0
+                ? '<span class="tag tag-blue">本月有 API 净费用</span>'
+                : '<span class="tag tag-dim">本月暂无 API 用量</span>');
             cards.push('<div class="card' + clsAttr + '" data-provider-card="google_billing">' +
               '<div class="provider-name">' + mEsc(p.label) + '</div>' +
               '<div class="provider-sub">' + mEsc(dsLabel) + '</div>' +
-              '<div class="quota-row"><div><div class="label">本月消耗（' + mEsc(cur) + '）</div></div><div class="value" style="color:var(--green)">' + sym + gross.toFixed(2) + '</div></div>' +
-              '<div class="quota-row" style="padding:2px 0"><div style="font-size:10px;color:var(--dim)">' + mEsc(subDetail) + '</div></div>' +
-              '<div class="quota-row" style="border:none"><div></div>' + tagHtml + '</div></div>');
+              '<div class="quota-row"><div><div class="label">Gemini API 使用费（' + mEsc(cur) + '）</div>' + todaySubHtml + '</div><div class="value" style="color:var(--green)">' + mEsc(fmtAmt(apiGross)) + '</div></div>' +
+              '<div class="gcp-breakdown">' +
+                '<div class="gcp-line"><span class="gcp-k">赠金与折扣抵扣</span><span class="gcp-v' + (creditsVal > 0 ? ' gcp-v-green' : '') + '">' + mEsc(creditsText) + '</span></div>' +
+                creditDetailHtml +
+                '<div class="gcp-line"><span class="gcp-k">API 净费用</span><span class="gcp-v' + (netClean <= 0 ? ' gcp-v-green' : '') + '">' + mEsc(fmtAmt(apiNet)) + '</span></div>' +
+                '<div class="gcp-sep"></div>' +
+                '<div class="gcp-line"><span class="gcp-k">账单调整（非 API）</span><span class="gcp-v">' + mEsc(fmtAmt(billAdjustment)) + '</span></div>' +
+                '<div class="gcp-line"><span class="gcp-k">税费</span><span class="gcp-v">' + mEsc(fmtAmt(billTax)) + '</span></div>' +
+              '</div>' +
+              '<div class="quota-row gcp-foot"><div class="gcp-note">非 API 项单列 · 付款状态以真实凭证为准</div>' + tagHtml + '</div></div>');
           }
         } else {
           cards.push(renderNoQuota(p.label, dsLabel, 'API返回异常', { extraClass: qCls }));

@@ -1,5 +1,6 @@
 """Playwright UI tests for Antigravity quota card, cron agent names, and XSS escaping."""
 from contextlib import asynccontextmanager
+import datetime
 from pathlib import Path
 import tempfile
 import time
@@ -260,6 +261,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             {'id': 'deepseek', 'label': 'DeepSeek', 'baseUrl': 'https://api.deepseek.com', 'quotaType': 'deepseek_balance'},
         ]
         future_ms = int(time.time() * 1000) + 100_000_000
+        kimi_reset_iso = datetime.datetime.fromtimestamp(time.time() + 5 * 86400, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         quotas = {
             'codex': {'plan': 'prolite', 'allowed': True, 'primaryWindow': {'usedPercent': 19, 'limitWindowSeconds': 604800, 'resetAt': int(time.time()) + 300000}, 'secondaryWindow': None},
             'antigravity': {
@@ -270,7 +272,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 'credits': [],
             },
-            'kimi': {'usage': {'limit': '100', 'used': '45', 'resetTime': '2026-12-03T00:00:00Z'}, 'limits': []},
+            'kimi': {'usage': {'limit': '100', 'used': '45', 'resetTime': kimi_reset_iso}, 'limits': []},
             'zhipu': {'code': 200, 'data': {'level': 'max', 'limits': [{'type': 'TOKENS_LIMIT', 'unit': 6, 'percentage': 43, 'nextResetTime': future_ms}]}},
             'neurospark': {'totalSpend': 1.32, 'todaySpend': 0.0, 'totalCalls': 64, 'todayCalls': 0},
             'google_billing': {
@@ -304,24 +306,63 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                 self.assertAlmostEqual(boxes[i]['y'], boxes[i + 1]['y'], delta=2.0)
                 self.assertLess(boxes[i]['x'], boxes[i + 1]['x'])
 
-            # Switch to populated BigQuery billing data and verify spend + credits
+            # Switch to populated BigQuery billing data (Nov 2026 bill breakdown) and verify all separated lines
             quotas['google_billing'] = {
                 'available': True,
                 'dataset': 'billing_export',
+                'invoiceMonth': '2026-11',
                 'currency': 'JPY',
-                'monthGross': 320.5,
-                'monthCredits': 320.5,
-                'monthNet': 0.0,
-                'todayGross': 12.3,
+                'apiGross': 138.6769,
+                'apiCredits': 138.6769,
+                'apiPromoCredits': 128.8207,
+                'apiDiscountCredits': 9.8562,
+                'apiNet': 0.0,
+                'todayApiGross': 0.0,
+                'billAdjustment': 727.0,
+                'billTax': 73.0,
             }
             await page.evaluate('fetchProviderQuotas()')
-            await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('¥320.50')")
+            await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('¥138.68')")
             paid_text = await page.locator('[data-provider-card="google_billing"]').inner_text()
-            self.assertIn('本月消耗（JPY）', paid_text)
-            self.assertIn('¥320.50', paid_text)
-            self.assertIn('赠金抵扣 ¥320.50', paid_text)
-            self.assertIn('今日 ¥12.30', paid_text)
-            self.assertIn('赠金覆盖', paid_text)
+            self.assertIn('Gemini API 使用费（JPY）', paid_text)
+            self.assertIn('¥138.68', paid_text)
+            self.assertIn('赠金与折扣抵扣', paid_text)
+            self.assertIn('-¥138.68', paid_text)
+            self.assertIn('促销赠金 ¥128.82 + 折扣 ¥9.86', paid_text)
+            self.assertIn('API 净费用', paid_text)
+            self.assertIn('¥0.00', paid_text)
+            self.assertIn('账单调整（非 API）', paid_text)
+            self.assertIn('¥727.00', paid_text)
+            self.assertIn('税费', paid_text)
+            self.assertIn('¥73.00', paid_text)
+            self.assertIn('赠金与折扣全额抵扣', paid_text)
+            self.assertNotIn('已扣预付', paid_text)
+
+            # Positive API net cost never infers '已扣预付', displays today cost, and escapes invoiceMonth
+            quotas['google_billing'] = {
+                'available': True,
+                'dataset': 'billing_export',
+                'invoiceMonth': '2026-11<img src=x onerror="window.__xss_gb2=1">',
+                'currency': 'JPY',
+                'apiGross': 200.5,
+                'apiCredits': 50.5,
+                'apiPromoCredits': 40.5,
+                'apiDiscountCredits': 10.0,
+                'apiNet': 150.0,
+                'todayApiGross': 12.3,
+                'billAdjustment': 0.0,
+                'billTax': 15.0,
+            }
+            await page.evaluate('fetchProviderQuotas()')
+            await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('¥200.50')")
+            net_pos_text = await page.locator('[data-provider-card="google_billing"]').inner_text()
+            self.assertIn('¥200.50', net_pos_text)
+            self.assertIn('今日 ¥12.30', net_pos_text)
+            self.assertIn('¥150.00', net_pos_text)
+            self.assertIn('¥15.00', net_pos_text)
+            self.assertIn('本月有 API 净费用', net_pos_text)
+            self.assertNotIn('已扣预付', net_pos_text)
+            self.assertIsNone(await page.evaluate('window.__xss_gb2'))
             self.assertEqual(errors, [])
 
     async def test_ten_card_layout_with_tencent_billing_balance_and_readonly_fallback(self):
@@ -338,6 +379,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             {'id': 'deepseek', 'label': 'DeepSeek', 'baseUrl': 'https://api.deepseek.com', 'quotaType': 'deepseek_balance'},
         ]
         future_ms = int(time.time() * 1000) + 100_000_000
+        kimi_safe_iso = datetime.datetime.fromtimestamp(time.time() + 5 * 86400, datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         quotas = {
             'codex': {'plan': 'prolite', 'allowed': True, 'primaryWindow': {'usedPercent': 19, 'limitWindowSeconds': 604800, 'resetAt': int(time.time()) + 300000}, 'secondaryWindow': None},
             'antigravity': {
@@ -348,7 +390,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                 ],
                 'credits': [],
             },
-            'kimi': {'usage': {'limit': '100', 'used': '10', 'resetTime': '2026-12-03T00:00:00Z'}, 'limits': []},
+            'kimi': {'usage': {'limit': '100', 'used': '10', 'resetTime': kimi_safe_iso}, 'limits': []},
             'zhipu': {'code': 200, 'data': {'level': 'max', 'limits': [{'type': 'TOKENS_LIMIT', 'unit': 6, 'percentage': 10, 'nextResetTime': future_ms}]}},
             'neurospark': {'totalSpend': 1.32, 'todaySpend': 0.0, 'totalCalls': 64, 'todayCalls': 0},
             'google_billing': {'available': False, 'reason': 'waiting_first_export', 'dataset': 'billing_export', 'hint': '已连通 · 首份账单生成中（2~24h）'},

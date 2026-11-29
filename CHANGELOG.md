@@ -1,5 +1,14 @@
 # Token Dashboard 变更日志
 
+## 2026-11-29
+
+- **修正 Google Gemini 账单卡片分项口径与状态标签（水母 🪼，按董事长交办执行）**：
+  1. **BigQuery 分项聚合修正（`dashboard_quota.py`）**：`fetch_gcp_billing()` 不再将整张表所有 `cost_type` 混加为「本月消耗」，改为严格按 `service.description = 'Gemini API' AND cost_type = 'regular'` 统计 `apiGross`（API 使用费）、`apiCredits`（促销赠金 `apiPromoCredits` + 折扣 `apiDiscountCredits`）与 `apiNet`（API 净费用，近零浮点误差归一为 `+0.0`），并单独按 `cost_type = 'adjustment'` 与 `cost_type = 'tax'` 输出 `billAdjustment`、`billTax` 与 `invoiceMonth`（保留旧字段别名指向 API 口径，不混入调整与税费）。
+  2. **前端卡片改版与去除推断标签（`templates/token_dashboard.html`）**：Google Gemini 卡片清晰分列 `Gemini API 使用费（JPY）`、`赠金与折扣抵扣`（附 `促销赠金 ... + 折扣 ...` 明细）、`API 净费用`、`账单调整（非 API）` 与 `税费`；彻底移除仅凭账单净额推断的「已扣预付」标签，底部注明「非 API 项单列 · 付款状态以真实凭证为准」，全额抵扣时显示「赠金与折扣全额抵扣」。
+  3. **单测与防漂移加固（`tests/test_gcp_billing.py`、`tests/test_quota_page.py`）**：更新 BigQuery SQL 分项断言与 11 月实账验证用例；顺手将 `test_quota_page.py` 中写死的 `2026-12-03T00:00:00Z` 改为相对当前时间的动态 ISO 时间，消除跨天漂移。
+  4. **验证**：`py_compile` + `node --check` 通过；`templates/token_dashboard.html` 与 `dashboard_quota.py` 零处残留 `已扣预付`；`unittest` **57/57** 全量通过（`6.067s`）；`launchctl kickstart -k` 重载服务（PID `19674`）后 `curl /quota/google_billing` 返回 `apiGross=138.6769`、`apiCredits=138.6769`（`apiPromoCredits=128.8207`、`apiDiscountCredits=9.8562`）、`apiNet=0.0`、`billAdjustment=727.0`、`billTax=73.0`；内置浏览器 `1280×900` 实测 `http://127.0.0.1:18888/#quota` 显 `¥138.68` / `-¥138.68`（`促销赠金 ¥128.82 + 折扣 ¥9.86`）/ `¥0.00` / `¥727.00` / `¥73.00` / `赠金与折扣全额抵扣`、无「已扣预付」、第 3 行双卡同宽 `523px` 同高 `285px` 对齐无溢出、0 控制台错误。
+  5. **回滚**：`git revert <commit>` 后 `launchctl kickstart -k "gui/$(id -u)/com.openclaw.token-dashboard"`。
+
 ## 2026-11-27
 
 - **拆出「💳 额度与费用」独立页卡（4 页卡架构）+ 接入腾讯云纯只读实时余额/账单与 10 卡全满排（水母 🪼，经董事长授权执行）**：
