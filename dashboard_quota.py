@@ -1,12 +1,18 @@
 """Provider quota discovery, caching, and upstream/local snapshot adapters."""
 import base64
 import datetime
+import fcntl
 import hashlib
 import hmac
 import json
 import math
 import os
+import pty
 import re
+import select
+import signal
+import struct
+import termios
 import shutil
 import subprocess
 import threading
@@ -21,8 +27,6 @@ GCP_BILLING_DEFAULT_DATASET = 'billing_export'
 TENCENT_BILLING_CACHE_TTL = 300
 ANTIGRAVITY_REFRESH_COOLDOWN = 15
 ANTIGRAVITY_REFRESH_TIMEOUT = 15
-ANTIGRAVITY_REFRESH_MAX_ATTEMPTS = 3
-ANTIGRAVITY_REFRESH_SETTLE_WAIT = 0.5
 _SAFE_BQ_IDENT_RE = re.compile(r'^[A-Za-z0-9_]+$')
 _SAFE_GCP_PROJECT_RE = re.compile(r'^[a-z][a-z0-9-]{4,61}[a-z0-9]$')
 
@@ -422,34 +426,46 @@ def fetch_antigravity(snapshot_path, now_ms=None):
     }
 
 
-def _read_snapshot_stamp(snapshot_path):
-    """Return (updatedAt_ms, mtime_ns) for an Antigravity snapshot file, or Nones."""
+def _wait_for_agy_snapshot(bin_path, snapshot_path, previous_ts, timeout_sec):
+    """Keep an idle official CLI open until its statusLine publishes valid quota."""
+    master, slave = pty.openpty()
     try:
-        st = os.stat(snapshot_path)
-        mtime_ns = st.st_mtime_ns
-    except OSError:
-        return None, None
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 32, 120, 0, 0))
+        env = {**os.environ, 'TERM': 'xterm-256color',
+               'ANTIGRAVITY_QUOTA_SNAPSHOT_PATH': os.path.abspath(snapshot_path)}
+        proc = subprocess.Popen([bin_path], stdin=slave, stdout=slave, stderr=slave,
+                                start_new_session=True, env=env)
+    except BaseException:
+        os.close(master)
+        raise
+    finally:
+        os.close(slave)
     try:
-        with open(snapshot_path, encoding='utf-8') as f:
-            raw = json.load(f)
-        updated_at = raw.get('updatedAt') if isinstance(raw, dict) else None
-        updated_ms = int(updated_at) if is_finite_number(updated_at) and updated_at > 0 else None
-    except Exception:
-        updated_ms = None
-    return updated_ms, mtime_ns
-
-
-def _snapshot_advanced(before_stamp, after_stamp):
-    """Check whether a snapshot file became freshly populated or newer than before_stamp."""
-    before_ts, before_mtime = before_stamp
-    after_ts, after_mtime = after_stamp
-    if after_ts is None:
-        return False
-    if before_ts is None or after_ts > before_ts:
-        return True
-    if before_mtime is not None and after_mtime is not None and after_mtime > before_mtime:
-        return True
-    return False
+        deadline = time.monotonic() + timeout_sec
+        while True:
+            _, payload = fetch_antigravity(snapshot_path)
+            if payload.get('available') and payload['updatedAt'] > previous_ts:
+                return payload, None
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None, f'等待 agy 配额快照超时（{timeout_sec}s）'
+            if proc.poll() is not None:
+                return None, 'agy 已退出，未收到新快照'
+            if select.select([master], [], [], min(0.15, remaining))[0]:
+                # Drain TUI output without logging it or sending terminal input.
+                os.read(master, 65536)
+    finally:
+        # Close terminal streams first so the idle TUI can exit on EOF.
+        os.close(master)
+        try:
+            proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            proc.terminate()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait()
 
 
 def refresh_antigravity_snapshot(
@@ -458,109 +474,31 @@ def refresh_antigravity_snapshot(
     cooldown_sec=ANTIGRAVITY_REFRESH_COOLDOWN,
     timeout_sec=ANTIGRAVITY_REFRESH_TIMEOUT,
     now_fn=time.time,
-    runner=subprocess.run,
-    max_attempts=ANTIGRAVITY_REFRESH_MAX_ATTEMPTS,
-    settle_wait_sec=ANTIGRAVITY_REFRESH_SETTLE_WAIT,
-    sleep_fn=time.sleep,
 ):
-    """Trigger official zero-LLM `agy models` so statusLine refreshes local quota snapshot."""
     global _ag_last_refresh_ts
     bin_path = agy_bin or shutil.which('agy') or os.path.expanduser('~/.local/bin/agy')
-
     with _ag_refresh_lock:
-        now = now_fn()
-        if cooldown_sec > 0 and _ag_last_refresh_ts > 0 and (now - _ag_last_refresh_ts) < cooldown_sec:
-            status, payload = fetch_antigravity(snapshot_path)
-            if isinstance(payload, dict):
-                payload = dict(payload)
-                payload['refreshed'] = False
-                payload['snapshotUpdated'] = False
-                payload['throttled'] = True
-                payload['cooldownRemainingSec'] = max(1, int(round(cooldown_sec - (now - _ag_last_refresh_ts))))
-            return status, payload
+        status, previous = fetch_antigravity(snapshot_path)
+        elapsed = now_fn() - _ag_last_refresh_ts
+        if _ag_last_refresh_ts and elapsed < cooldown_sec and previous.get('available'):
+            return status, dict(previous, refreshed=False, snapshotUpdated=False, throttled=True,
+                                cooldownRemainingSec=max(1, round(cooldown_sec - elapsed)))
 
-        if not bin_path or not os.path.isfile(bin_path) or not os.access(bin_path, os.X_OK):
-            status, payload = fetch_antigravity(snapshot_path)
-            if status == 200 and isinstance(payload, dict):
-                payload = dict(payload)
-                payload['refreshed'] = False
-                payload['snapshotUpdated'] = False
-                payload['refreshError'] = '未找到 agy CLI 可执行文件'
-                return 200, payload
-            return 502, {'error': '未找到 agy CLI 可执行文件'}
+        try:
+            fresh, error = _wait_for_agy_snapshot(
+                bin_path, snapshot_path, previous.get('updatedAt', 0), timeout_sec)
+        except FileNotFoundError:
+            fresh, error = None, '未找到 agy CLI 可执行文件'
+        except OSError as exc:
+            fresh, error = None, f'agy 执行失败（{exc.strerror}）'
 
-        env = os.environ.copy()
-        env.setdefault('HOME', os.path.expanduser('~'))
-        before_stamp = _read_snapshot_stamp(snapshot_path)
-        attempts_used = 0
-        snapshot_updated = False
-        last_rc = 0
-        max_tries = max(1, int(max_attempts))
-
-        for _ in range(max_tries):
-            attempts_used += 1
-            try:
-                proc = runner(
-                    [bin_path, 'models'],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    timeout=timeout_sec,
-                    env=env,
-                )
-            except subprocess.TimeoutExpired:
-                status, payload = fetch_antigravity(snapshot_path)
-                if status == 200 and isinstance(payload, dict):
-                    payload = dict(payload)
-                    payload['refreshed'] = False
-                    payload['snapshotUpdated'] = False
-                    payload['attempts'] = attempts_used
-                    payload['refreshError'] = f'同步超时（{timeout_sec}s），显示上次快照'
-                    return 200, payload
-                return 504, {'error': f'agy models 同步超时（{timeout_sec}s）'}
-            except OSError as exc:
-                status, payload = fetch_antigravity(snapshot_path)
-                if status == 200 and isinstance(payload, dict):
-                    payload = dict(payload)
-                    payload['refreshed'] = False
-                    payload['snapshotUpdated'] = False
-                    payload['attempts'] = attempts_used
-                    payload['refreshError'] = f'执行失败: {exc}'
-                    return 200, payload
-                return 502, {'error': f'agy models 执行失败: {exc}'}
-
-            last_rc = proc.returncode
-            if proc.returncode != 0:
-                break
-
-            if _snapshot_advanced(before_stamp, _read_snapshot_stamp(snapshot_path)):
-                snapshot_updated = True
-                break
-
-            if settle_wait_sec and settle_wait_sec > 0:
-                steps = 5
-                step_sleep = float(settle_wait_sec) / steps
-                for _ in range(steps):
-                    sleep_fn(step_sleep)
-                    if _snapshot_advanced(before_stamp, _read_snapshot_stamp(snapshot_path)):
-                        snapshot_updated = True
-                        break
-                if snapshot_updated:
-                    break
-
-        if snapshot_updated:
+        if fresh is not None:
             _ag_last_refresh_ts = now_fn()
+            return 200, dict(fresh, refreshed=True, snapshotUpdated=True, throttled=False, attempts=1)
 
-        status, payload = fetch_antigravity(snapshot_path)
-        if isinstance(payload, dict):
-            payload = dict(payload)
-            payload['snapshotUpdated'] = snapshot_updated
-            payload['refreshed'] = snapshot_updated
-            payload['throttled'] = False
-            payload['attempts'] = attempts_used
-            if last_rc != 0:
-                payload['refreshError'] = f'agy models 退出码 {last_rc}'
-        return status, payload
+        hint = '显示上次快照' if previous.get('available') else '暂无可用配额快照'
+        return status, dict(previous, refreshed=False, snapshotUpdated=False, throttled=False,
+                            attempts=1, refreshError=f'{error}，{hint}')
 
 
 def fetch_generic_quota(api_url, api_key, provider_id, cache=_DEFAULT_CACHE):

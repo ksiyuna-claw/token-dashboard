@@ -233,9 +233,9 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
 
             # Third click simulates agy shutdown race (snapshotUpdated=false) -> honest warning, never false green success
             await page.locator('#btnRefreshAntigravity').click()
-            await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('agy 退出过快未完成写盘')")
+            await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('未收到新的额度快照')")
             stale_text = await page.locator('#providerGrid').inner_text()
-            self.assertIn('⚠️ agy 退出过快未完成写盘，请再点一次刷新', stale_text)
+            self.assertIn('未收到新的额度快照', stale_text)
             self.assertNotIn('已实时同步最新余量', stale_text)
             self.assertEqual(len(refresh_calls), 3)
 

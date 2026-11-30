@@ -565,7 +565,7 @@ let _antigravityRefreshing = false;
 function renderAntigravityCard(p, j, feedback) {
   const label = (p && p.label) || 'Antigravity（Google AI 订阅）';
   const host = (p && p.baseUrl && (p.baseUrl.split('//')[1] || '').split('/')[0]) || 'antigravity.google';
-  const actionHtml = '<button type="button" class="card-refresh-btn" id="btnRefreshAntigravity" onclick="refreshAntigravityQuota()" title="通过官方 agy models 触发实时刷新 Antigravity 套餐余量（零对话消耗）">🔄 刷新</button>';
+  const actionHtml = '<button type="button" class="card-refresh-btn" id="btnRefreshAntigravity" onclick="refreshAntigravityQuota()" title="打开官方 agy，等待新额度快照（最多 15 秒，无需对话）">🔄 刷新</button>';
   const cardAttrs = 'data-provider-card="antigravity"';
   const extraClass = 'card-wide';
   const feedbackHtml = (feedback && feedback.text)
@@ -660,8 +660,8 @@ async function refreshAntigravityQuota() {
       feedback = { text: '刚同步过（' + (j.cooldownRemainingSec || 15) + '秒冷却），已显示最新快照', color: 'var(--dim)' };
     } else if (j && j.snapshotUpdated === false) {
       if (Number.isFinite(j.updatedAt)) _antigravityUpdatedAt = j.updatedAt;
-      feedback = { text: '⚠️ agy 退出过快未完成写盘，请再点一次刷新', color: 'var(--yellow)' };
-    } else if (j && j.available === true) {
+      feedback = { text: '未收到新的额度快照', color: 'var(--yellow)' };
+    } else if (j && j.available === true && j.snapshotUpdated === true) {
       _antigravityUpdatedAt = Number.isFinite(j.updatedAt) ? j.updatedAt : null;
       feedback = { text: '✅ 已实时同步最新余量', color: 'var(--green)' };
     } else if (j && j.available === false) {
