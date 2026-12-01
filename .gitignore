@@ -4,6 +4,7 @@ __pycache__/
 token_snapshot.json
 data/
 tmp/
+public/teleprompter/assets/
 archive/
 email_monitor.py
 

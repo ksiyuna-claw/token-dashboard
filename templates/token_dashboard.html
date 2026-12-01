@@ -190,6 +190,9 @@
   .page-tab .tab-badge { margin-left: 2px; }
   .page-panel { display: block; }
   .page-panel.hidden { display: none; }
+  #prompter-frame { background: var(--bg); border: 0; display: block; width: 100%; height: max(550px, calc(100dvh - 170px)); }
+  #page-teleprompter.reading { position: fixed; inset: 0; z-index: 100; background: var(--bg); }
+  #page-teleprompter.reading iframe { height: 100%; }
   .proj-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   #page-review { max-width: 780px; margin: 0 auto; }
@@ -225,8 +228,12 @@
   <button type="button" class="page-tab" data-page="projects" role="tab" aria-selected="false" onclick="switchPageTab('projects')">📂 活跃项目<span class="tab-badge" id="pageBadgeProjects">0</span></button>
   <button type="button" class="page-tab" data-page="ops" role="tab" aria-selected="false" onclick="switchPageTab('ops')">⚙️ 运维与任务<span class="tab-badge" id="pageBadgeOps">…</span></button>
   <button type="button" class="page-tab" data-page="review" role="tab" aria-selected="false" onclick="switchPageTab('review')">🎬 审片</button>
+  <button type="button" class="page-tab" id="prompter-tab" data-page="teleprompter" role="tab" aria-controls="page-teleprompter" aria-selected="false" onclick="switchPageTab('teleprompter')">📜 我的提词器</button>
 </div>
 
+<div class="page-panel hidden" id="page-teleprompter" role="tabpanel" aria-labelledby="prompter-tab">
+  <iframe id="prompter-frame" title="我的提词器" allow="microphone 'self'; fullscreen 'self'"></iframe>
+</div>
 <div class="page-panel hidden" id="page-review">
     <p id="review-status" role="status">正在打开私人审片页…</p>
     <section id="review-desk" hidden>
@@ -2009,10 +2016,21 @@ window.showReview = () => {
 };
 noteInput.addEventListener("focus", () => player.pause());
 })();
-const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops', 'review']);
+const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops', 'review', 'teleprompter']);
 let _activePageTab = 'monitor';
+const prompterFrame = document.getElementById('prompter-frame');
+window.addEventListener('message', event => {
+  if (event.origin !== location.origin || event.source !== prompterFrame.contentWindow ||
+      event.data?.type !== 'prompter-reading' || _activePageTab !== 'teleprompter') return;
+  document.getElementById('page-teleprompter').classList.toggle('reading', event.data.active === true);
+});
 function switchPageTab(pageName, opts) {
   const target = VALID_PAGE_TABS.has(pageName) ? pageName : 'monitor';
+  if (_activePageTab === 'teleprompter' && target !== _activePageTab) {
+    document.getElementById('page-teleprompter').classList.remove('reading');
+    prompterFrame.contentWindow.postMessage('prompter-leave', location.origin);
+  }
+  if (target === 'teleprompter' && !prompterFrame.hasAttribute('src')) prompterFrame.src = '/teleprompter/index.html';
   _activePageTab = target;
   document.querySelectorAll('#pageTabs .page-tab').forEach(btn => {
     const on = btn.dataset.page === target;

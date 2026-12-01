@@ -1,0 +1,86 @@
+:root {
+  color-scheme: dark;
+  font: 16px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+  --bg: #0d1117;
+  --surface: #151c24;
+  --line: #323c47;
+  --text: #ecf1f4;
+  --muted: #a4afba;
+  --accent: #8ce1cc;
+  background: var(--bg);
+  color: var(--text);
+}
+* { box-sizing: border-box; }
+body, h1, p, fieldset { margin: 0; }
+[hidden] { display: none !important; }
+button, select, textarea { font: inherit; }
+button, select {
+  background: var(--surface); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; min-height: 42px; padding: 6px 14px; cursor: pointer;
+}
+button:hover, select:hover { border-color: var(--muted); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #0c3029; font-weight: 650; }
+button.primary:hover { background: #a2efdc; }
+button:disabled { opacity: .48; cursor: default; }
+input { accent-color: var(--accent); }
+#editor { width: min(100%, 880px); margin: 0 auto; padding: 8px 2px 18px; }
+.editor-head, .draft-label, .start-row, .reader-bar, .reader-controls, .slider {
+  display: flex; align-items: center; gap: 12px;
+}
+.editor-head, .draft-label { justify-content: space-between; }
+.editor-head { margin-bottom: 19px; }
+h1 { font-size: clamp(23px, 3vw, 30px); letter-spacing: -.03em; }
+.draft-label { margin-bottom: 8px; font-weight: 620; }
+#draft-info, small, #setup-note, #edit-message, #status, #position { color: var(--muted); font-size: 13px; font-weight: 400; }
+#draft {
+  width: 100%; resize: vertical; min-height: 145px; height: clamp(165px, 32vh, 290px);
+  display: block; border-radius: 12px; padding: 15px 18px; line-height: 1.7; color: var(--text);
+  border: 1px solid var(--line); background: var(--surface);
+}
+#draft::placeholder { color: #8996a4; }
+.mode-picker { border: 0; padding: 0; display: flex; gap: 10px; margin-top: 20px; min-width: 0; }
+legend { padding: 0 0 8px; font-weight: 620; }
+.mode-picker label {
+  flex: 1; min-width: 0; display: flex; gap: 9px; align-items: flex-start;
+  border: 1px solid var(--line); border-radius: 10px; padding: 11px 14px; cursor: pointer;
+}
+.mode-picker label:has(:checked) { background: #122722; border-color: #4b8979; }
+.mode-picker input { margin: 6px 0 0; }
+.mode-picker small { display: block; }
+.start-row { margin-top: 18px; flex-wrap: wrap; }
+.slider { gap: 7px; font-size: 14px; }
+.slider input { width: 100px; min-width: 40px; }
+.slider output { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#setup-speed { margin-top: 12px; }
+#setup-speed input { width: min(45vw, 240px); }
+#edit-message:not(:empty) { margin-top: 8px; }
+#reader {
+  height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  background: #0b0e12;
+}
+.reader-bar, footer { padding: 9px clamp(10px, 3vw, 36px); background: var(--bg); }
+.reader-bar { border-bottom: 1px solid var(--line); }
+#position { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#viewport { position: relative; overflow: auto; overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; }
+#lines { max-width: 900px; margin: auto; padding: 0 clamp(24px, 5vw, 64px); font-size: var(--read-size, 50px); line-height: 1.48; }
+#lines.mirrored { transform: scaleX(-1); }
+.cue { color: #bbc2c9; margin: 0; padding: .12em 0; overflow-wrap: anywhere; cursor: pointer; white-space: pre-wrap; }
+.cue.past { color: #75818b; }
+.cue.current { color: var(--accent); }
+.cue.paragraph { padding-top: .32em; }
+footer { border-top: 1px solid var(--line); }
+#status { min-height: 1.5em; margin-bottom: 5px; }
+.reader-controls { flex-wrap: wrap; gap: 7px 10px; }
+#mirror[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+@media (max-width: 550px) {
+  .editor-head { margin-bottom: 12px; }
+  .mode-picker { gap: 6px; }
+  .mode-picker label { padding: 9px; gap: 6px; }
+  .start-row { gap: 7px; }
+  .reader-bar, .reader-controls { gap: 5px 7px; }
+  .reader-bar button, .reader-controls button, select { min-height: 38px; padding: 5px 9px; font-size: 14px; }
+  .slider input { width: 75px; }
+  #lines { padding-inline: 22px; }
+}

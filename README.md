@@ -27,10 +27,11 @@
 
 ## 功能全景（2026-12-01）
 
-页面顶部为 5 个可切换页卡（支持 `#monitor` / `#quota` / `#projects` / `#ops` / `#review` 与跨页卡告警角标透传）：**`📊 运营监控`**（默认首页）、**`💳 额度与费用`**、**`📂 活跃项目`**、**`⚙️ 运维与任务`**、**`🎬 审片`**。
+页面顶部有 6 个页卡。运营监控（`#monitor`）为首页，另有额度与费用（`#quota`）、活跃项目（`#projects`）、运维与任务（`#ops`）、审片（`#review`）和我的提词器（`#teleprompter`）。
 
 | 区块（所属页卡） | 内容（代码实锤） | 数据源 |
 |------|------|--------|
+| 📜 我的提词器 | 粘贴口播稿或导入 TXT。语音跟随按普通话内容高亮当前句，临时插话时保留位置，点句子可重讲。匀速滚动可随时调速和暂停。两种模式都能调字号、开镜像。 | 当前浏览器保存稿件及设置。麦克风音频在设备内实时识别，首次语音跟随加载约 50 MB。[打开提词器](https://token-dashboard.crypto-signal.work/#teleprompter) |
 | 🎬 审片（[手机审片](https://token-dashboard.crypto-signal.work/#review)） | 沿用看板登录。选择版本，播放或拖动预览，在当前时间点提交意见。点时间回看对应画面，点编辑可修改文字并保留时间，删除前会再次确认。 | 本机登记的 MP4、`videos.json` 与 `notes.sqlite` |
 | 🦐 虾厂员工（运营监控） | 13 位员工卡片。分别显示本人、分身或后台程序工作、等待审核／云端结果、空闲或状态待确认，保留模型标签+7个tab：主会话/心跳/子代理/Slash/微信Bot/系统/全部 | `/agent-status`（15秒轮询）+ `/sessions-json` |
 | 📦 模型供应商额度（独立页卡 `#quota`） | Codex / **Antigravity（跨 2 列双栏宽卡：左 Gemini 5h/周、右 Claude·GPT 5h/周，支持「🔄 刷新」启动官方 agy，等有效额度快照写入后自动关闭）** / Kimi / 智谱国内 / NeuroSpark / **Google Gemini（付费 API，半宽卡：BigQuery 账单导出分列 Gemini API 使用费、促销赠金与折扣抵扣、API 净费用、账单调整及税费，不推断预付状态）** / **腾讯云（聚萤科技，2026-11-27 上线半宽卡：纯只读 CAM 策略查实时现金余额 + 本月实付/成本与产品分项）** / RunPod / TikHub / DeepSeek（尾位）共 **10 张卡**（12 列网格：`4+8` / `4+4+4` / `6+6` / `4+4+4` 齐整满排，页卡角标透传额度危险告警） | `/providers` 列表 + `/quota/<id>` 由独立模块 `dashboard_quota.py` 统一代理与缓存（60s / 300s / 600s TTL+旧缓存兜底）。Codex=读 `~/.codex/auth.json`；**Antigravity=纯只读 `data/antigravity_quota.json`**；**Google Gemini=只读 `data/gcp_billing_sa.json` 经本地 `cryptography` 签 JWT 查 BigQuery**；**腾讯云=读 `config.json` `tencent_billing`（纯只读 `QcloudFinanceBillReadOnlyAccess` + 自定义 `finance:DescribeAccountBalance`，零支付权限）经纯标准库 TC3-HMAC-SHA256 直连 `billing.tencentcloudapi.com`**；RunPod/TikHub=`config.json`；NeuroSpark=`openclaw.json`+`curl_cffi` |
@@ -57,7 +58,8 @@ dashboard_review.py         ← 审片版本、视频分段传输和时间点意
   /review/videos             ← 已登记的预览版本
   /review/media/<id>         ← 视频播放和拖动定位（GET / HEAD，支持 Range）
   /review/notes/<id>         ← 读取或提交该版本的时间点意见（GET / POST）
-  /                          ← 主页面（templates/token_dashboard.html，含「📊 运营监控」「💳 额度与费用」「📂 活跃项目」「⚙️ 运维与任务」4页卡）
+  /                          ← 主页面（templates/token_dashboard.html，含 6 个页卡）
+  /teleprompter/             ← 提词页面与本机识别所需静态资源，源目录为 public/teleprompter/
   /cron                      ← 独立定时任务总览页（cron.html）
   /login /logout             ← 登录/登出（公网访问鉴权）
   /agent-status              ← 虾厂员工状态（15秒轮询）

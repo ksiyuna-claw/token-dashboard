@@ -1,0 +1,9 @@
+The teleprompter uses vosk-browser 0.0.8 by Ciaran O'Reilly and Vosk by Alpha Cephei (Apache License 2.0).
+https://www.npmjs.com/package/vosk-browser
+https://github.com/alphacep/vosk-api
+
+Mandarin model: vosk-model-small-cn-0.22, distributed by Alpha Cephei under Apache License 2.0.
+https://alphacephei.com/vosk/models
+The original model files are repackaged as a gzip-compressed tar archive for the browser loader.
+
+The Apache License is included in LICENSE.txt.
