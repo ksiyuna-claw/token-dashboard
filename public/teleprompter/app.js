@@ -11,13 +11,20 @@ function setting(value, fallback, min, max) {
 }
 let mode = saved.mode === 'timed' ? 'timed' : 'voice';
 let speed = setting(saved.speed, 42, 8, 160);
+let followSpeed = setting(saved.followSpeed, 100, 50, 200);
 let size = setting(saved.size, innerWidth < 550 ? 36 : 52, 24, 84);
+let widthPercent = setting(saved.widthPercent, null, 30, 100);
+let guidePercent = setting(saved.guidePercent, 30, 3, 97);
+let guideVisible = saved.guideVisible !== false;
 let mirror = saved.mirror === true;
 draft.value = typeof saved.draft === 'string' ? saved.draft : '';
 
 let script = { text: '', cues: [] }, elements = [], current = 0, cursor = 0;
 let state = 'paused', speech = null, tick = 0, lastFrame = 0, scrollPosition = 0;
 let lastTranscript = '', completed = false, stored = true;
+let followFrame = 0, followTarget = null;
+let timedCueFraction = 0;
+let layoutWidth = 0, layoutHeight = 0;
 
 function updateDraftInfo() {
   const count = draft.value.trim().replace(/\s/gu, '').length;
@@ -27,10 +34,63 @@ function updateDraftInfo() {
 
 function save() {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({ draft: draft.value, mode, speed, size, mirror }));
+    localStorage.setItem(storageKey, JSON.stringify({
+      draft: draft.value, mode, speed, followSpeed, size, widthPercent, guidePercent, guideVisible, mirror,
+    }));
     stored = true;
   } catch (_) { stored = false; }
   updateDraftInfo();
+}
+
+// Each range and its two buttons share the browser's step size and boundary handling.
+function adjustment(containerId, inputId, change) {
+  const host = $(containerId);
+  host.append($('adjuster-template').content.cloneNode(true));
+  const input = host.querySelector('input'), label = host.querySelector('label'), output = host.querySelector('output');
+  const [minus, plus] = host.querySelectorAll('button');
+  input.id = label.htmlFor = inputId;
+  output.setAttribute('for', inputId);
+  input.oninput = () => change(input.valueAsNumber);
+  input.onchange = save;
+  for (const button of [minus, plus]) {
+    button.onclick = () => {
+      input.stepUp(Number(button.dataset.step));
+      change(input.valueAsNumber);
+      save();
+    };
+  }
+  return (title, min, max, step, value, display) => {
+    label.textContent = title;
+    input.min = min;
+    input.max = max;
+    input.step = step;
+    input.value = value;
+    input.setAttribute('aria-valuetext', display);
+    output.value = display;
+    minus.setAttribute('aria-label', '减小' + title);
+    plus.setAttribute('aria-label', '增大' + title);
+    minus.disabled = value <= min;
+    plus.disabled = value >= max;
+  };
+}
+
+function changeSpeed(value) {
+  if (mode === 'timed') speed = value;
+  else followSpeed = value;
+  controls();
+}
+const editSpeed = adjustment('setup-speed', 'speed-edit', changeSpeed);
+const readSpeed = adjustment('read-speed', 'speed-read', changeSpeed);
+const readSize = adjustment('read-size', 'size', value => reflowText(() => { size = value; }));
+const readWidth = adjustment('read-width', 'width', value => reflowText(() => { widthPercent = value; }));
+
+function updateWidth() {
+  // Preserve the original 900 px column until the reader explicitly chooses a width.
+  const gutter = 2 * parseFloat(getComputedStyle(viewport).paddingLeft);
+  const available = Math.max(1, (viewport.clientWidth || innerWidth) - gutter);
+  const width = widthPercent ?? setting(Math.round(100 * (900 - gutter) / available), 100, 30, 100);
+  lines.style.setProperty('--read-width', width + '%');
+  readWidth('文字宽度', 30, 100, 1, width, width + '%');
 }
 
 function controls() {
@@ -40,14 +100,16 @@ function controls() {
   $('setup-note').textContent = mode === 'voice'
     ? '普通话在本机识别，首次加载约 50 MB。声音不上传、不保存。'
     : '全程无需麦克风，阅读中也能调节速度。';
-  $('setup-speed').hidden = $('read-speed').hidden = mode !== 'timed';
-  for (const id of ['speed-edit', 'speed-read']) {
-    $(id).value = speed;
-    document.querySelector('output[for="' + id + '"]').value = speed + ' 像素/秒';
+  for (const draw of [editSpeed, readSpeed]) {
+    if (mode === 'timed') draw('滚动速度', 8, 160, 1, speed, speed + ' 像素/秒');
+    else draw('换行速度', 50, 200, 5, followSpeed, (followSpeed / 100).toFixed(2) + '×');
   }
-  $('size').value = size;
-  document.querySelector('output[for="size"]').value = String(size);
+  readSize('字号', 24, 84, 1, size, size + ' px');
+  updateWidth();
   lines.style.setProperty('--read-size', size + 'px');
+  $('guide').hidden = !guideVisible;
+  $('guide-toggle').textContent = guideVisible ? '关闭红线' : '开启红线';
+  $('guide-toggle').setAttribute('aria-pressed', String(guideVisible));
   lines.classList.toggle('mirrored', mirror);
   $('mirror').setAttribute('aria-pressed', String(mirror));
   $('toggle').textContent = state === 'loading' ? '取消启动' : state === 'running' ? '暂停' : completed ? '从头开始' : '继续';
@@ -72,20 +134,90 @@ function mark(index) {
   $('next').disabled = index === elements.length - 1;
 }
 
-function anchor() { return Math.round(viewport.clientHeight * .30); }
+function anchor() { return Math.round(viewport.clientHeight * guidePercent / 100); }
+function referenceY() { return viewport.getBoundingClientRect().top + anchor(); }
+
+function applyGuide() {
+  const height = anchor();
+  $('guide').style.top = height + 'px';
+  $('guide').setAttribute('aria-valuenow', String(guidePercent));
+  $('guide').setAttribute('aria-valuetext', '距阅读区顶部 ' + guidePercent + '%');
+  // Equal and opposite padding changes move the text with the guide without changing scroll progress.
+  lines.style.paddingBlockStart = height + 'px';
+  lines.style.paddingBlockEnd = (viewport.clientHeight - height) + 'px';
+}
+
+function glyphTop(el, offset) {
+  const node = el.firstChild;
+  const range = document.createRange();
+  range.setStart(node, offset);
+  range.setEnd(node, offset + (node.data.codePointAt(offset) > 0xffff ? 2 : 1));
+  return range.getBoundingClientRect().top;
+}
+
+function voiceOffset(cue) {
+  let unread = cursor - cue.start, offset = 0, last = 0;
+  for (const char of cue.label) {
+    const length = spokenText(char).length;
+    if (length) {
+      if (unread < length) return offset;
+      unread -= length;
+      last = offset;
+    }
+    offset += char.length;
+  }
+  return last;
+}
+
+function cancelGlide() {
+  cancelAnimationFrame(followFrame);
+  followFrame = 0;
+  followTarget = null;
+}
+
 function frameCue(smooth = false) {
   if (!elements.length) return;
   const el = elements[current];
-  const y = viewport.scrollTop + el.getBoundingClientRect().top - viewport.getBoundingClientRect().top - anchor();
-  viewport.scrollTo({ top: y, behavior: smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant' });
-  scrollPosition = viewport.scrollTop;
+  const offset = mode === 'voice' ? voiceOffset(script.cues[current]) : 0;
+  const wrapped = offset ? glyphTop(el, offset) - glyphTop(el, 0) : 0;
+  const start = viewport.scrollTop;
+  const y = Math.max(0, Math.min(viewport.scrollHeight - viewport.clientHeight,
+    Math.round(start + el.getBoundingClientRect().top + wrapped - referenceY())));
+  if (smooth && followTarget === y) return;
+  cancelGlide();
+  if (!smooth || Math.abs(y - start) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    viewport.scrollTop = y;
+    scrollPosition = viewport.scrollTop;
+    return;
+  }
+  // A recognized change of row starts this finite movement. Silence never schedules a new destination.
+  followTarget = y;
+  const duration = Math.min(450, 150 + Math.abs(y - start) * .6);
+  let previous = performance.now(), progress = 0;
+  function glide(time) {
+    progress = Math.min(1, progress + Math.max(0, time - previous) * followSpeed / (duration * 100));
+    previous = time;
+    viewport.scrollTop = y - (y - start) * (1 - progress) ** 2;
+    if (progress < 1) followFrame = requestAnimationFrame(glide);
+    else { followTarget = null; followFrame = 0; }
+  }
+  followFrame = requestAnimationFrame(glide);
 }
 
 function layout() {
   if (reader.hidden) return;
-  lines.style.paddingBlockStart = anchor() + 'px';
-  lines.style.paddingBlockEnd = (viewport.clientHeight - anchor()) + 'px';
-  frameCue();
+  layoutWidth = viewport.clientWidth;
+  layoutHeight = viewport.clientHeight;
+  applyGuide();
+  updateWidth();
+  if (mode === 'voice') {
+    frameCue();
+  } else if (elements[current]) {
+    const rect = elements[current].getBoundingClientRect();
+    viewport.scrollTop += rect.top + timedCueFraction * rect.height - referenceY();
+    scrollPosition = viewport.scrollTop;
+    syncTimedPosition();
+  }
 }
 
 function cueAt(test) {
@@ -98,11 +230,50 @@ function cueAt(test) {
   return low;
 }
 
+function syncTimedPosition() {
+  if (reader.hidden || mode !== 'timed' || !elements.length) return;
+  // A resize can deliver a scroll event before ResizeObserver restores the cue in the new layout.
+  if (viewport.clientWidth !== layoutWidth || viewport.clientHeight !== layoutHeight) return;
+  const reference = referenceY();
+  const index = cueAt(i => elements[i].getBoundingClientRect().bottom > reference + 1);
+  if (index !== current) mark(index);
+  const box = elements[index].getBoundingClientRect();
+  timedCueFraction = Math.max(0, Math.min(1, (reference - box.top) / box.height));
+  if (Math.abs(viewport.scrollTop - scrollPosition) > 2) scrollPosition = viewport.scrollTop;
+}
+
+function reflowText(change) {
+  // In timed mode remember the first character of the visual row at the guide.
+  // A cue can wrap to many rows at large font sizes or in a narrow column.
+  const timed = !reader.hidden && mode === 'timed' && elements.length;
+  let el, offset = 0, fraction = 0;
+  if (timed) {
+    const reference = referenceY();
+    el = elements[cueAt(i => elements[i].getBoundingClientRect().bottom > reference + 1)];
+    let top = glyphTop(el, 0), index = 0;
+    for (const char of el.textContent) {
+      const y = glyphTop(el, index);
+      if (y > reference && y > top + 1) break;
+      if (y > top + 1) { top = y; offset = index; }
+      index += char.length;
+    }
+    fraction = (reference - top) / parseFloat(getComputedStyle(el).lineHeight);
+  }
+  change();
+  controls();
+  if (timed) {
+    viewport.scrollTop += glyphTop(el, offset) + fraction * parseFloat(getComputedStyle(el).lineHeight) - referenceY();
+    scrollPosition = viewport.scrollTop;
+    syncTimedPosition();
+  } else if (!reader.hidden) frameCue();
+}
+
 function seek(index) {
   const target = Math.max(0, Math.min(elements.length - 1, index));
   if (!elements[target]) return;
   completed = false;
   cursor = script.cues[target].start;
+  timedCueFraction = 0;
   lastTranscript = '';
   speech?.reset();
   mark(target);
@@ -112,6 +283,7 @@ function seek(index) {
 }
 
 function pause(message = '已暂停。') {
+  cancelGlide();
   cancelAnimationFrame(tick);
   tick = 0;
   lastFrame = 0;
@@ -135,7 +307,8 @@ function onSpeech(value, final) {
   if (next > cursor) {
     cursor = next;
     const index = cueAt(i => script.cues[i].end > cursor);
-    if (current !== index) { mark(index); frameCue(true); }
+    if (current !== index) mark(index);
+    frameCue(cursor < script.text.length);
     status.textContent = '跟随中 · ' + value.replace(/\s+/g, '').slice(-22);
     if (cursor === script.text.length) finish();
   } else if (heard.length >= 4) {
@@ -190,12 +363,13 @@ function openReader() {
     return item;
   });
   lines.replaceChildren(...elements);
-  current = cursor = 0;
+  current = cursor = timedCueFraction = 0;
   completed = false;
   editor.hidden = true;
   reader.hidden = false;
   hostReading(true);
   mark(0);
+  viewport.scrollTop = 0;
   layout();
   viewport.focus({ preventScroll: true });
   play();
@@ -217,6 +391,7 @@ function setMode(next) {
   mode = next;
   if (!reader.hidden) {
     cursor = script.cues[current].start;
+    timedCueFraction = 0;
     completed = false;
     frameCue();
   }
@@ -236,17 +411,39 @@ lines.onclick = event => {
   const cue = event.target.closest('.cue');
   if (cue) seek(Number(cue.dataset.index));
 };
-viewport.addEventListener('scroll', () => {
-  if (reader.hidden || mode !== 'timed' || !elements.length) return;
-  const reference = viewport.getBoundingClientRect().top + anchor();
-  const index = cueAt(i => elements[i].getBoundingClientRect().bottom > reference + 1);
-  if (index !== current) mark(index);
-  if (Math.abs(viewport.scrollTop - scrollPosition) > 2) scrollPosition = viewport.scrollTop;
-}, { passive: true });
-for (const id of ['speed-edit', 'speed-read']) {
-  $(id).oninput = event => { speed = Number(event.target.value); controls(); save(); };
+viewport.addEventListener('scroll', syncTimedPosition, { passive: true });
+$('guide-toggle').onclick = () => { guideVisible = !guideVisible; controls(); save(); };
+const guide = $('guide');
+function moveGuide(percent) {
+  guidePercent = setting(Math.round(percent * 10) / 10, 30, 3, 97);
+  applyGuide();
 }
-$('size').oninput = event => { size = Number(event.target.value); controls(); layout(); save(); };
+let guideDrag = null;
+guide.onpointerdown = event => {
+  if (guideDrag || event.button !== 0 || !event.isPrimary) return;
+  const origin = viewport.getBoundingClientRect().top;
+  guideDrag = { id: event.pointerId, offset: event.clientY - origin - anchor() };
+  guide.setPointerCapture(event.pointerId);
+  guide.focus({ preventScroll: true });
+  event.preventDefault();
+};
+guide.onpointermove = event => {
+  if (guideDrag?.id !== event.pointerId) return;
+  const position = event.clientY - viewport.getBoundingClientRect().top - guideDrag.offset;
+  moveGuide(100 * position / Math.max(1, viewport.clientHeight));
+};
+guide.onlostpointercapture = () => {
+  guideDrag = null;
+  save();
+};
+guide.onkeydown = event => {
+  const positions = { ArrowUp: guidePercent - 1, ArrowDown: guidePercent + 1, Home: 3, End: 97 };
+  if (!(event.key in positions)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  moveGuide(positions[event.key]);
+  save();
+};
 $('mirror').onclick = () => { mirror = !mirror; controls(); save(); };
 $('full').hidden = !document.fullscreenEnabled;
 $('full').onclick = async () => {

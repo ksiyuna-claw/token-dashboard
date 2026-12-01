@@ -2030,7 +2030,7 @@ function switchPageTab(pageName, opts) {
     document.getElementById('page-teleprompter').classList.remove('reading');
     prompterFrame.contentWindow.postMessage('prompter-leave', location.origin);
   }
-  if (target === 'teleprompter' && !prompterFrame.hasAttribute('src')) prompterFrame.src = '/teleprompter/index.html';
+  if (target === 'teleprompter' && !prompterFrame.hasAttribute('src')) prompterFrame.src = '/teleprompter/index.html?v=3';
   _activePageTab = target;
   document.querySelectorAll('#pageTabs .page-tab').forEach(btn => {
     const on = btn.dataset.page === target;

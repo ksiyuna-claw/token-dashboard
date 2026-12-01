@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>我的提词器</title>
-  <link rel="stylesheet" href="./style.css?v=1">
+  <link rel="stylesheet" href="./style.css?v=2">
 </head>
 <body>
   <main id="editor">
@@ -20,9 +20,7 @@
       <label><input type="radio" name="mode" value="voice" checked><span><strong>语音跟随</strong><small>听普通话，跟到你正在讲的那句</small></span></label>
       <label><input type="radio" name="mode" value="timed"><span><strong>匀速滚动</strong><small>按设定速度往下走，可随时调速</small></span></label>
     </fieldset>
-    <div id="setup-speed" class="slider" hidden>
-      <label for="speed-edit">滚动速度</label><input id="speed-edit" type="range" min="8" max="160" step="1"><output for="speed-edit"></output>
-    </div>
+    <div id="setup-speed" class="adjuster"></div>
     <div class="start-row">
       <button type="button" id="start" class="primary" disabled>开始语音跟随</button>
       <p id="setup-note">普通话在本机识别，首次使用需加载约 50 MB。声音仅实时处理。</p>
@@ -40,21 +38,37 @@
       <span id="position"></span>
       <button type="button" id="full">全屏</button>
     </header>
-    <section id="viewport" aria-label="提词稿" tabindex="0">
-      <div id="lines"></div>
-    </section>
+    <div class="reading-stage">
+      <section id="viewport" aria-label="提词稿" tabindex="0">
+        <div id="lines"></div>
+      </section>
+      <div id="guide" role="slider" tabindex="0" aria-label="阅读红线位置" aria-orientation="vertical"
+           aria-valuemin="3" aria-valuemax="97" aria-valuenow="30" title="上下拖动红线，或用上下方向键微调"></div>
+    </div>
     <footer>
-      <p id="status" role="status"></p>
       <div class="reader-controls">
         <button type="button" id="toggle" class="primary">暂停</button>
         <button type="button" id="previous" aria-label="上一句">上一句</button>
         <button type="button" id="next" aria-label="下一句">下一句</button>
-        <label class="slider" id="read-speed" hidden>速度 <input id="speed-read" type="range" min="8" max="160" step="1"><output for="speed-read"></output></label>
-        <label class="slider">字号 <input id="size" type="range" min="24" max="84" step="2"><output for="size"></output></label>
+        <button type="button" id="guide-toggle" aria-controls="guide" aria-pressed="true">关闭红线</button>
         <button type="button" id="mirror" aria-pressed="false">镜像</button>
+        <p id="status" role="status"></p>
+      </div>
+      <div class="reading-adjustments">
+        <div id="read-speed" class="adjuster"></div>
+        <div id="read-size" class="adjuster"></div>
+        <div id="read-width" class="adjuster"></div>
       </div>
     </footer>
   </main>
-  <script type="module" src="./app.js?v=1"></script>
+  <template id="adjuster-template">
+    <div class="adjust-caption"><label></label><output></output></div>
+    <div class="adjust-track">
+      <button type="button" data-step="-1">−</button>
+      <input type="range">
+      <button type="button" data-step="1">+</button>
+    </div>
+  </template>
+  <script type="module" src="./app.js?v=3"></script>
 </body>
 </html>
