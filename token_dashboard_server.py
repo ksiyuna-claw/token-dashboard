@@ -54,6 +54,7 @@ from dashboard_quota import (
     fetch_quota as _dq_fetch_quota,
     refresh_antigravity_snapshot as _dq_refresh_antigravity,
 )
+from dashboard_review import ReviewRoutes
 from dashboard_projects import scan_active_projects as _scan_active_projects
 
 def _load_auth_password():
@@ -1726,7 +1727,7 @@ def _get_launch_agents():
     return agents
 
 
-class H(http.server.SimpleHTTPRequestHandler):
+class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
     # protocol_version = "HTTP/1.1"  # 回滚：Python http.server 的 HTTP/1.1 实现导致线程耗尽，所有请求超时
 
     def __init__(self, *a, **kw):
@@ -1814,6 +1815,10 @@ class H(http.server.SimpleHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
             return
+        if req_path.startswith('/review/'):
+            if self._require_auth():
+                self.review_post(req_path)
+            return
         if req_path == '/quota/antigravity/refresh':
             if not self._require_auth():
                 return
@@ -1838,6 +1843,13 @@ class H(http.server.SimpleHTTPRequestHandler):
         _send_auth_challenge(self)
         return False
 
+    def do_HEAD(self):
+        if urlsplit(self.path).path.startswith('/review/'):
+            if self._require_auth():
+                self.review_get(urlsplit(self.path).path)
+            return
+        super().do_HEAD()
+
     def do_GET(self):
         req_path = urlsplit(self.path).path
         # /login 页面不需要认证
@@ -1855,6 +1867,9 @@ class H(http.server.SimpleHTTPRequestHandler):
             return
         # 其他路由需要认证
         if not self._require_auth():
+            return
+        if req_path.startswith('/review/'):
+            self.review_get(req_path)
             return
         if req_path == '/providers':
             """返回动态 provider 列表（不含 apiKey）"""

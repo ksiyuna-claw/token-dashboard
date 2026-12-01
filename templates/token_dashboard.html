@@ -191,6 +191,18 @@
   .page-panel { display: block; }
   .page-panel.hidden { display: none; }
   .proj-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  #page-review { max-width: 780px; margin: 0 auto; }
+  #page-review [hidden] { display: none !important; }
+  #review-stage, #review-time { color: var(--blue); }
+  #review-title { font-size: clamp(19px, 4vw, 26px); margin: 8px 0 14px; }
+  #review-video { width: 100%; display: block; background: black; aspect-ratio: 16/9; border-radius: 9px; }
+  #page-review .feedback { margin-top: 18px; }
+  #page-review .feedback-top { display: flex; justify-content: space-between; align-items: center; }
+  #review-note, #review-versions { width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 10px; font-size: 16px; }
+  #page-review button { min-height: 44px; padding: 6px 13px; margin: 5px 0; border: 1px solid var(--border); border-radius: 6px; color: var(--blue); background: var(--card); cursor: pointer; }
+  #review-notes { list-style: none; padding: 0; }
+  #review-notes li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -208,8 +220,28 @@
   <button type="button" class="page-tab" data-page="quota" role="tab" aria-selected="false" onclick="switchPageTab('quota')">💳 额度与费用<span class="tab-badge" id="pageBadgeQuota">…</span></button>
   <button type="button" class="page-tab" data-page="projects" role="tab" aria-selected="false" onclick="switchPageTab('projects')">📂 活跃项目<span class="tab-badge" id="pageBadgeProjects">0</span></button>
   <button type="button" class="page-tab" data-page="ops" role="tab" aria-selected="false" onclick="switchPageTab('ops')">⚙️ 运维与任务<span class="tab-badge" id="pageBadgeOps">…</span></button>
+  <button type="button" class="page-tab" data-page="review" role="tab" aria-selected="false" onclick="switchPageTab('review')">🎬 审片</button>
 </div>
 
+<div class="page-panel hidden" id="page-review">
+    <p id="review-status" role="status">正在打开私人审片页…</p>
+    <section id="review-desk" hidden>
+      <label id="review-picker" hidden>切换版本 <select id="review-versions"></select></label>
+      <p class="stage" id="review-stage"></p>
+      <h1 id="review-title"></h1>
+      <div class="player"><video id="review-video" controls playsinline preload="metadata"></video></div>
+      <section class="feedback" aria-labelledby="review-feedback-title">
+        <div class="feedback-top"><h2 id="review-feedback-title">审片意见</h2><output id="review-time">00:00</output></div>
+        <form id="review-note-form">
+          <label class="visually-hidden" for="review-note">当前时间点的意见</label>
+          <textarea id="review-note" maxlength="500" rows="2" placeholder="在当前播放位置留一句意见…" required></textarea>
+          <button type="submit">记下这一处</button>
+          <p id="review-note-status" role="status"></p>
+        </form>
+        <ul id="review-notes"></ul>
+      </section>
+    </section>
+  </div>
 <div class="page-panel" id="page-monitor">
 <div class="section">
   <div class="section-title">🦐 虾厂员工 <span id="agentStatusSummary" aria-live="polite" style="font-size:12px;color:var(--dim);font-weight:normal;margin-left:8px">正在读取</span></div>
@@ -1824,7 +1856,112 @@ async function fetchSystemTasks() {
 }
 
 // ===== 顶层页面页卡切换（2026-11-27 运营监控 / 额度与费用 / 活跃项目 / 运维与任务）=====
-const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops']);
+(() => {
+const get = (id) => document.getElementById("review-" + id);
+const player = get("video");
+const select = get("versions");
+const noteInput = get("note");
+let videos = [];
+let active;
+
+function timecode(seconds) {
+  return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
+    .map(value => String(value).padStart(2, "0")).join(":");
+}
+
+async function request(path, data) {
+  const options = data === undefined ? {} : {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(data),
+  };
+  const response = await fetch(path, options);
+  if (response.redirected) throw new Error("登录已过期，请重新登录看板。");
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error ?? "页面暂时无法访问");
+  return result;
+}
+
+async function showNotes() {
+  const id = active.id;
+  const notes = await request("/review/notes/" + id);
+  if (active.id !== id) return;
+  get("notes").replaceChildren(...notes.map(note => {
+    const row = document.createElement("li");
+    const jump = document.createElement("button");
+    jump.type = "button";
+    jump.className = "seek";
+    jump.textContent = timecode(note.seconds);
+    jump.onclick = () => { player.currentTime = note.seconds; };
+    const text = document.createElement("span");
+    text.textContent = note.text;
+    row.append(jump, text);
+    return row;
+  }));
+}
+
+async function openVersion() {
+  active = videos.find(video => video.id === select.value);
+  get("stage").textContent = active.stage;
+  get("title").textContent = active.title;
+  get("time").textContent = "00:00";
+  get("note-status").textContent = "";
+  get("notes").replaceChildren();
+  player.src = "/review/media/" + active.id;
+  await showNotes();
+}
+
+select.addEventListener("change", () => openVersion().catch(error => {
+  get("note-status").textContent = error.message;
+}));
+player.addEventListener("timeupdate", () => {
+  get("time").textContent = timecode(player.currentTime);
+});
+player.addEventListener("error", () => {
+  get("note-status").textContent = "视频未能打开，请刷新后再试。";
+});
+get("note-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button");
+  button.disabled = true;
+  try {
+    await request("/review/notes/" + active.id, { seconds: player.currentTime, text: noteInput.value });
+    noteInput.value = "";
+    await showNotes();
+    get("note-status").textContent = "意见已保存";
+  } catch (error) {
+    get("note-status").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function start() {
+  videos = await request("/review/videos");
+  if (!videos.length) {
+    get("status").textContent = "当前没有待看的预览。";
+    return;
+  }
+  select.replaceChildren(...videos.map(video => new Option(video.stage, video.id)));
+  get("picker").hidden = videos.length < 2;
+  await openVersion();
+  get("status").hidden = true;
+  get("desk").hidden = false;
+}
+
+let opened = false;
+window.showReview = () => {
+  if (opened) return;
+  opened = true;
+  start().catch(error => {
+  opened = false;
+  get("status").textContent = error.message === "Failed to fetch"
+    ? "审片页暂时连不上，请稍后重试。" : error.message;
+});
+};
+noteInput.addEventListener("focus", () => player.pause());
+})();
+const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops', 'review']);
 let _activePageTab = 'monitor';
 function switchPageTab(pageName, opts) {
   const target = VALID_PAGE_TABS.has(pageName) ? pageName : 'monitor';
@@ -1844,6 +1981,8 @@ function switchPageTab(pageName, opts) {
       try { history.replaceState(null, '', nextHash); } catch (_) { window.location.hash = nextHash; }
     }
   }
+  if (target === 'review') window.showReview();
+  else document.getElementById('review-video').pause();
   if (target === 'projects' && !_projectsData) {
     fetchProjectsStatus();
   }
