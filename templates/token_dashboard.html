@@ -201,6 +201,10 @@
   #page-review .feedback-top { display: flex; justify-content: space-between; align-items: center; }
   #review-note, #review-versions { width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 10px; font-size: 16px; }
   #page-review button { min-height: 44px; padding: 6px 13px; margin: 5px 0; border: 1px solid var(--border); border-radius: 6px; color: var(--blue); background: var(--card); cursor: pointer; }
+  #review-notes .review-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
+  #review-notes li > form { flex: 1; min-width: 0; }
+  #review-notes textarea { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; }
+  #review-notes .review-actions button { padding-inline: 8px; }
   #review-notes { list-style: none; padding: 0; }
   #review-notes li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
@@ -1895,7 +1899,51 @@ async function showNotes() {
     jump.onclick = () => { player.currentTime = note.seconds; };
     const text = document.createElement("span");
     text.textContent = note.text;
-    row.append(jump, text);
+    const edit = document.createElement("button");
+    const remove = document.createElement("button");
+    edit.textContent = "编辑";
+    remove.textContent = "删除";
+    const actions = document.createElement("div");
+    actions.className = "review-actions";
+    actions.append(edit, remove);
+    const change = async (action, value) => {
+      await request("/review/notes/" + id, {
+        action, id: note.id, original: note.text, seconds: note.seconds, text: value
+      });
+      if (active.id === id) await showNotes();
+    };
+    const report = error => { get("note-status").textContent = error.message; };
+    remove.onclick = async () => {
+      if (!window.confirm("删除 " + timecode(note.seconds) + " 的这条意见？")) return;
+      remove.disabled = true;
+      try { await change("delete"); } catch (error) { report(error); }
+      finally { remove.disabled = false; }
+    };
+    edit.onclick = () => {
+      player.pause();
+      const form = document.createElement("form");
+      const input = document.createElement("textarea");
+      input.value = note.text;
+      input.required = true;
+      input.maxLength = 500;
+      input.setAttribute("aria-label", "修改意见");
+      const save = document.createElement("button");
+      save.textContent = "保存";
+      const cancel = document.createElement("button");
+      cancel.type = "button";
+      cancel.textContent = "取消";
+      cancel.onclick = () => row.replaceChildren(jump, text, actions);
+      form.append(input, save, cancel);
+      form.onsubmit = async event => {
+        event.preventDefault();
+        save.disabled = true;
+        try { await change("edit", input.value); } catch (error) { report(error); }
+        finally { save.disabled = false; }
+      };
+      row.replaceChildren(jump, form);
+      input.focus();
+    };
+    row.append(jump, text, actions);
     return row;
   }));
 }

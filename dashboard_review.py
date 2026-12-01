@@ -53,7 +53,7 @@ class ReviewRoutes:
                 self.send_video(videos[parts[2]]["file"])
             else:
                 with notes_database() as db:
-                    rows = db.execute("SELECT seconds, text FROM notes WHERE video = ? ORDER BY seconds, id", (parts[2],))
+                    rows = db.execute("SELECT id, seconds, text FROM notes WHERE video = ? ORDER BY seconds, id", (parts[2],))
                     self.review_json([dict(row) for row in rows])
             return
         self.review_json({"error": "没有这个审片项目"}, 404)
@@ -126,6 +126,13 @@ class ReviewRoutes:
         if not match or match[1] not in videos:
             self.review_json({"error": "没有这个审片项目"}, 404)
             return
+        action = data.get("action", "create")
+        if action in ("edit", "delete"):
+            self.review_change_note(match[1], action, data)
+            return
+        if action != "create":
+            self.review_json({"error": "无法识别这项操作"}, 400)
+            return
         seconds, text = data.get("seconds"), data.get("text")
         if type(seconds) not in (float, int) or not 0 <= seconds <= videos[match[1]]["duration"] or not isinstance(text, str) or not 0 < len(text.strip()) <= 500:
             self.review_json({"error": "请填写 1 到 500 字的意见"}, 400)
@@ -133,3 +140,29 @@ class ReviewRoutes:
         with notes_database() as db:
             db.execute("INSERT INTO notes(video, seconds, text) VALUES (?, ?, ?)", (match[1], round(seconds, 2), text.strip()))
         self.review_json({"ok": True}, 201)
+
+    def review_change_note(self, video, action, data):
+        note_id = data.get("id")
+        if type(note_id) is not int or not 0 < note_id < 2**63:
+            self.review_json({"error": "意见编号无效"}, 400)
+            return
+        original = data.get("original")
+        seconds = data.get("seconds")
+        if not isinstance(original, str) or type(seconds) not in (int, float) or not 0 <= seconds < 2**63:
+            self.review_json({"error": "意见版本无效"}, 400)
+            return
+        where = " WHERE video = ? AND id = ? AND text = ? AND seconds = ?"
+        params = (video, note_id, original, seconds)
+        with notes_database() as db:
+            if action == "delete":
+                result = db.execute("DELETE FROM notes" + where, params)
+            else:
+                text = data.get("text")
+                if not isinstance(text, str) or not 0 < len(text.strip()) <= 500:
+                    self.review_json({"error": "请填写 1 到 500 字的意见"}, 400)
+                    return
+                result = db.execute("UPDATE notes SET text = ?" + where, (text.strip(), *params))
+        if not result.rowcount:
+            self.review_json({"error": "这条意见已经变更，请刷新后再试"}, 409)
+            return
+        self.review_json({"ok": True})
