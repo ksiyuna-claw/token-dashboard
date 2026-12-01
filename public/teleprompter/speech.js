@@ -62,7 +62,9 @@ export class SpeechSession {
 
   reset() {
     if (this.closed || !this.model?.ready || !this.stream) return;
-    this.recognizer?.remove();
+    const previous = this.recognizer;
+    this.recognizer = null;
+    previous?.remove();
     const recognizer = new this.model.KaldiRecognizer(this.context.sampleRate);
     this.recognizer = recognizer;
     const hear = (value, final) => {
@@ -70,7 +72,9 @@ export class SpeechSession {
     };
     recognizer.on('partialresult', message => hear(message.result.partial, false));
     recognizer.on('result', message => hear(message.result.text, true));
-    recognizer.on('error', () => this.fail('本机识别中断。可以点继续重试。'));
+    recognizer.on('error', () => {
+      if (this.recognizer === recognizer) this.fail('本机识别中断。可以点继续重试。');
+    });
   }
 
   fail(message) {

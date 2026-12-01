@@ -1,11 +1,14 @@
 import { alignSpeech, prepareScript, spokenText } from './alignment.js?v=1';
-import { SpeechSession } from './speech.js?v=1';
+import { SpeechSession } from './speech.js?v=2';
 
 const $ = id => document.getElementById(id);
 const editor = $('editor'), reader = $('reader'), viewport = $('viewport'), lines = $('lines');
 const draft = $('draft'), status = $('status'), storageKey = 'dashboard.prompter.v1';
-let saved = {};
-try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch (_) { /* private browsing */ }
+const retakeButton = $('retake-go');
+function readSaved() {
+  try { return JSON.parse(localStorage.getItem(storageKey)) || {}; } catch (_) { return {}; }
+}
+const saved = readSaved();
 function setting(value, fallback, min, max) {
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
@@ -18,6 +21,7 @@ let guidePercent = setting(saved.guidePercent, 30, 3, 97);
 let guideVisible = saved.guideVisible !== false;
 let mirror = saved.mirror === true;
 draft.value = typeof saved.draft === 'string' ? saved.draft : '';
+let retakeIndex = Number.isSafeInteger(saved.retakeIndex) && saved.retakeIndex >= 0 ? saved.retakeIndex : null;
 
 let script = { text: '', cues: [] }, elements = [], current = 0, cursor = 0;
 let state = 'paused', speech = null, tick = 0, lastFrame = 0, scrollPosition = 0;
@@ -32,11 +36,18 @@ function updateDraftInfo() {
   $('start').disabled = !spokenText(draft.value);
 }
 
-function save() {
+function save(change = 'settings') {
   try {
-    localStorage.setItem(storageKey, JSON.stringify({
-      draft: draft.value, mode, speed, followSpeed, size, widthPercent, guidePercent, guideVisible, mirror,
-    }));
+    const next = { ...readSaved() };
+    if (change === 'retake') {
+      // A second tab may already be working on another script.
+      if (next.draft !== draft.value) return;
+      next.retakeIndex = retakeIndex;
+    } else {
+      if (change === 'draft') Object.assign(next, { draft: draft.value, retakeIndex });
+      Object.assign(next, { mode, speed, followSpeed, size, widthPercent, guidePercent, guideVisible, mirror });
+    }
+    localStorage.setItem(storageKey, JSON.stringify(next));
     stored = true;
   } catch (_) { stored = false; }
   updateDraftInfo();
@@ -51,7 +62,7 @@ function adjustment(containerId, inputId, change) {
   input.id = label.htmlFor = inputId;
   output.setAttribute('for', inputId);
   input.oninput = () => change(input.valueAsNumber);
-  input.onchange = save;
+  input.onchange = () => save();
   for (const button of [minus, plus]) {
     button.onclick = () => {
       input.stepUp(Number(button.dataset.step));
@@ -274,12 +285,37 @@ function seek(index) {
   completed = false;
   cursor = script.cues[target].start;
   timedCueFraction = 0;
+  lastFrame = 0;
   lastTranscript = '';
   speech?.reset();
   mark(target);
   frameCue();
   if (state === 'paused') status.textContent = '已定位，点继续从这里开始。';
   controls();
+}
+
+function setRetakePoint(index) {
+  elements[retakeIndex]?.classList.remove('retake');
+  retakeIndex = index;
+  elements[index]?.classList.add('retake');
+  if (retakeButton) {
+    retakeButton.disabled = index === null;
+    $('retake-label').textContent = index === null ? '回到重拍点' : '回到第 ' + (index + 1) + ' 句';
+  }
+}
+
+function markForRetake() {
+  syncTimedPosition();
+  setRetakePoint(current);
+  save('retake');
+}
+
+function returnToRetake() {
+  if (retakeIndex === null) return;
+  const wasFinished = completed;
+  seek(retakeIndex);
+  if (wasFinished) play();
+  else if (state === 'running' && mode === 'voice') status.textContent = '正在听 · 从重拍点开始讲';
 }
 
 function pause(message = '已暂停。') {
@@ -363,6 +399,7 @@ function openReader() {
     return item;
   });
   lines.replaceChildren(...elements);
+  setRetakePoint(elements[retakeIndex] ? retakeIndex : null);
   current = cursor = timedCueFraction = 0;
   completed = false;
   editor.hidden = true;
@@ -399,7 +436,12 @@ function setMode(next) {
   save();
 }
 
-draft.addEventListener('input', save);
+function saveChangedDraft() {
+  if (retakeIndex !== null) setRetakePoint(null);
+  save('draft');
+}
+
+draft.addEventListener('input', saveChangedDraft);
 document.querySelectorAll('[name=mode]').forEach(radio => radio.onchange = () => setMode(radio.value));
 $('read-mode').onchange = event => setMode(event.target.value);
 $('start').onclick = openReader;
@@ -407,6 +449,8 @@ $('edit').onclick = editDraft;
 $('toggle').onclick = () => state === 'paused' ? play() : pause();
 $('previous').onclick = () => seek(current - 1);
 $('next').onclick = () => seek(current + 1);
+$('retake-set')?.addEventListener('click', markForRetake);
+retakeButton?.addEventListener('click', returnToRetake);
 lines.onclick = event => {
   const cue = event.target.closest('.cue');
   if (cue) seek(Number(cue.dataset.index));
@@ -462,17 +506,27 @@ $('file').onchange = async event => {
   event.target.value = '';
   if (!file) return;
   try {
-    const text = await file.text();
+    const text = (await file.text()).replace(/\r\n?/g, '\n');
     if (draft.value.trim() && !confirm('用导入的文件替换当前口播稿？')) return;
-    draft.value = text;
-    save();
+    if (draft.value !== text) {
+      draft.value = text;
+      saveChangedDraft();
+    }
     $('edit-message').textContent = '';
   } catch (_) { $('edit-message').textContent = '读取失败，请把文件中的台词粘贴到口播稿。'; }
 };
 document.addEventListener('keydown', event => {
-  if (reader.hidden || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (reader.hidden || event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.repeat) return;
   if (event.key === 'Escape' && !document.fullscreenElement) { editDraft(); return; }
-  if (event.target.closest('button,input,select') || event.repeat) return;
+  if (event.target.closest('select,textarea,[contenteditable="true"],input:not([type=range])')) return;
+  const key = event.key.toLowerCase();
+  if (key === 'm' || key === 'r') {
+    event.preventDefault();
+    if (key === 'm') markForRetake();
+    else returnToRetake();
+    return;
+  }
+  if (event.target.closest('button,input')) return;
   if (![' ', 'ArrowDown', 'ArrowUp'].includes(event.key)) return;
   event.preventDefault();
   if (event.key === ' ') $('toggle').click();
