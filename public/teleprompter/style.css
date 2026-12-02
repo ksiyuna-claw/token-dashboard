@@ -91,7 +91,7 @@ legend { padding: 0 0 8px; font-weight: 620; }
 }
 .cue.paragraph { padding-top: .32em; }
 footer { border-top: 1px solid var(--line); }
-#status { margin-left: auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#status { flex: 0 0 100%; height: 1.5em; line-height: 1.5; text-align: right; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .reader-controls { flex-wrap: wrap; gap: 7px 10px; }
 .retake-controls { display: inline-flex; align-items: center; gap: 5px; }
 .retake-controls kbd { font: inherit; font-size: 11px; color: var(--muted); padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; }
@@ -108,7 +108,7 @@ footer { border-top: 1px solid var(--line); }
   .reader-bar, .reader-controls { gap: 5px 7px; }
   .reader-bar button, .reader-controls button, select { min-height: 38px; padding: 5px 9px; font-size: 14px; }
   #viewport { padding-inline: 22px; }
-  #status { flex-basis: 100%; margin-left: 0; }
+  #status { text-align: left; }
   .reading-adjustments { grid-template-columns: 1fr; gap: 4px; margin-top: 6px; }
   .reading-adjustments .adjuster { display: grid; grid-template-columns: minmax(106px, 36%) 1fr; gap: 10px; align-items: center; }
   .reading-adjustments .adjust-caption { margin: 0; gap: 3px; }

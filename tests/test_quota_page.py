@@ -1,4 +1,6 @@
 """Playwright UI tests for Antigravity quota card, cron agent names, and XSS escaping."""
+import asyncio
+from collections import Counter
 from contextlib import asynccontextmanager
 import datetime
 from pathlib import Path
@@ -14,7 +16,7 @@ ORIGIN = 'http://token-dashboard.test'
 
 
 @asynccontextmanager
-async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None):
+async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None, quota_handler=None, use_clock=False):
     async with async_playwright() as playwright:
         with tempfile.TemporaryDirectory(prefix='dashboard-quota-chrome-') as profile:
             context = await playwright.chromium.launch_persistent_context(
@@ -35,11 +37,17 @@ async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None)
                 elif url.path == '/providers':
                     await route.fulfill(json=providers)
                 elif url.path == '/quota/antigravity/refresh' and route.request.method == 'POST':
-                    payload = refresh_handler() if refresh_handler else quotas.get('antigravity', {})
-                    await route.fulfill(json=payload)
+                    if url.query == 'mode=auto' and quota_handler:
+                        await quota_handler(route, 'antigravity', url.query)
+                    else:
+                        payload = refresh_handler() if refresh_handler and not url.query else quotas.get('antigravity', {})
+                        await route.fulfill(json=payload)
                 elif url.path.startswith('/quota/'):
                     pid = url.path[len('/quota/'):]
-                    await route.fulfill(json=quotas.get(pid, {'error': 'missing'}))
+                    if quota_handler:
+                        await quota_handler(route, pid, url.query)
+                    else:
+                        await route.fulfill(json=quotas.get(pid, {'error': 'missing'}))
                 elif url.path == '/agent-status':
                     now = time.time_ns() // 1_000_000
                     await route.fulfill(json={'now': now, 'lastConfirmedAt': now, 'statusFresh': True, 'agents': []})
@@ -55,6 +63,8 @@ async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None)
             await context.route('**/*', handle)
             try:
                 page = context.pages[0]
+                if use_clock:
+                    await page.clock.install()
                 await page.goto(ORIGIN, wait_until='domcontentloaded')
                 yield page
             finally:
@@ -62,6 +72,112 @@ async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None)
 
 
 class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_swap_preserves_antigravity_columns_and_survives_reload(self):
+        providers = [
+            dict(id='codex', label='Codex', baseUrl='', quotaType='codex_usage'),
+            dict(id='antigravity', label='Antigravity', baseUrl='', quotaType='antigravity_quota'),
+        ]
+        quotas = {'codex': {'primaryWindow': {'usedPercent': 25}},
+                  'antigravity': {'available': True, 'buckets': [
+                      {'id': 'gemini', 'usedPercent': 15}, {'id': '3p', 'usedPercent': 5}]}}
+        async with quota_page(providers, quotas) as page:
+            await page.locator('[data-page="quota"]').click()
+            grid = page.locator('#providerGrid')
+            codex = grid.locator('[data-provider-card="codex"]')
+            ag = grid.locator('[data-provider-card="antigravity"]')
+            await ag.get_by_text('15%', exact=True).wait_for()
+            await codex.get_by_text('25%', exact=True).wait_for()
+            widths = [(await card.bounding_box())['width'] for card in [codex, ag]]
+            await codex.locator('.quota-move').drag_to(ag)
+            self.assertAlmostEqual((await ag.bounding_box())['width'], widths[1], delta=1)
+            self.assertAlmostEqual((await codex.bounding_box())['width'], widths[0], delta=1)
+            cols = ag.locator('.ag-col')
+            self.assertEqual((await cols.nth(0).bounding_box())['y'], (await cols.nth(1).bounding_box())['y'])
+            self.assertEqual(await grid.locator('.card').first.get_attribute('data-provider-card'), 'antigravity')
+            await ag.get_by_role('button', name='刷新 Antigravity').click()
+            await ag.get_by_role('button', name='刷新 Antigravity').wait_for()
+            await page.reload()
+            await ag.get_by_text('15%', exact=True).wait_for()
+            self.assertAlmostEqual((await ag.bounding_box())['width'], widths[1], delta=1)
+            await page.get_by_role('button', name='恢复默认顺序').click()
+            self.assertEqual((await ag.bounding_box())['width'], widths[1])
+            await page.set_viewport_size({'width': 390, 'height': 844})
+            await codex.locator('.quota-move').click()
+            await ag.locator('.quota-move').click()
+            self.assertEqual(await grid.locator('.card').first.get_attribute('data-provider-card'), 'antigravity')
+            self.assertEqual((await ag.bounding_box())['width'], (await codex.bounding_box())['width'])
+
+    async def test_kimi_empty_and_ratio_quota_on_refresh(self):
+        providers = [dict(id='kimi', label='Kimi', baseUrl='https://api.kimi.com', quotaType='kimi_coding_plan')]
+        quotas = {'kimi': {'quotaFetchedAt': 1000}}
+        async with quota_page(providers, quotas) as page:
+            await page.locator('[data-page="quota"]').click()
+            card = page.locator('[data-provider-card="kimi"]')
+            await card.get_by_text('会员已过期').wait_for()
+            self.assertIn('查询于', await card.inner_text())
+            self.assertNotIn('0%', await card.inner_text())
+            quotas['kimi'] = {'usages': {'limit_5h': {'used_ratio': 0.125},
+                                         'limit7d': {'usedRatio': 0}}, 'quotaFetchedAt': 2000}
+            await card.get_by_role('button', name='刷新 Kimi').click()
+            await card.get_by_text('12.5%', exact=True).wait_for()
+            self.assertNotIn('会员已过期', await card.inner_text())
+            self.assertIn('周额度', await card.inner_text())
+            self.assertIn('0%', await card.inner_text())
+
+    async def test_quota_auto_refresh_only_on_visible_quota_tab(self):
+        providers = [
+            {'id': 'antigravity', 'label': 'Antigravity', 'baseUrl': 'https://antigravity.google',
+             'quotaType': 'antigravity_quota'},
+            {'id': 'codex', 'label': 'Codex', 'baseUrl': 'https://chatgpt.com', 'quotaType': 'codex_usage'},
+        ]
+        calls = Counter()
+
+        async def quota_handler(route, provider_id, query):
+            calls[(provider_id, route.request.method, query)] += 1
+            timestamp = await page.evaluate('Date.now()')
+            await route.fulfill(json={
+                'available': True, 'updatedAt': timestamp, 'ageSec': 0,
+                'buckets': [{'id': 'gemini', 'label': 'Gemini 5小时窗口', 'unit': 3, 'usedPercent': 25}],
+            } if provider_id == 'antigravity' else {
+                'allowed': True, 'plan': 'plus', 'quotaFetchedAt': timestamp,
+                'primaryWindow': {'usedPercent': 25, 'limitWindowSeconds': 18000},
+            })
+
+        async with quota_page(providers, {}, quota_handler=quota_handler, use_clock=True) as page:
+            requests = []
+            page.on('request', lambda request: requests.append(urlsplit(request.url).path))
+            await page.clock.fast_forward(316_000)
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertNotIn('/providers', requests)
+            self.assertEqual(calls, Counter())
+
+            quota_tab = page.locator('[data-page="quota"]')
+            await quota_tab.click()
+            await page.evaluate('fetchProviderQuotas()')
+            one_round = Counter({('antigravity', 'POST', 'mode=auto'): 1, ('codex', 'GET', ''): 1})
+            self.assertEqual(calls, one_round)
+            self.assertEqual(requests.count('/providers'), 1)
+
+            await page.locator('[data-page="monitor"]').click()
+            await page.clock.fast_forward(316_000)
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls, one_round)
+            self.assertEqual(requests.count('/providers'), 1)
+
+            await quota_tab.click()
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls, one_round + one_round)
+
+            await page.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, value: true})")
+            await page.clock.fast_forward(316_000)
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls, one_round + one_round)
+            self.assertEqual(requests.count('/providers'), 2)
+
+            await page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls, one_round + one_round + one_round)
+
     async def test_antigravity_no_snapshot_and_active_snapshot_plus_xss_and_linxia(self):
         providers = [
             {'id': 'codex', 'label': 'Codex（ChatGPT订阅）', 'baseUrl': 'https://chatgpt.com', 'quotaType': 'codex_usage'},
@@ -133,7 +249,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             await page.locator('#pageTabs button[data-page="quota"]').click()
             self.assertTrue(await page.locator('#page-quota').is_visible())
             self.assertFalse(await page.locator('#page-monitor').is_visible())
-            await page.wait_for_function("document.querySelectorAll('#providerGrid .card').length === 2")
+            await page.get_by_text('暂无快照', exact=False).wait_for()
             cards_text = await page.locator('#providerGrid').inner_text()
             self.assertIn('Antigravity（Google AI 订阅）', cards_text)
             self.assertIn('暂无快照', cards_text)
@@ -197,14 +313,20 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                     {'id': 'ai-credits', 'label': 'AI Credits 余额', 'remainingAmount': 42}
                 ],
             }
-            await page.evaluate('fetchProviderQuotas()')
+            await page.evaluate("queueQuotaCheck(quotaCards.get('antigravity'))")
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('Gemini 周额度')")
             updated_text = await page.locator('#providerGrid').inner_text()
             self.assertIn('快照 · 3分钟前', updated_text)
             self.assertIn('Gemini 5小时窗口', updated_text)
-            self.assertIn('22.5% 已用', updated_text)
+            self.assertNotIn('剩余', updated_text)
+            self.assertIn('周期已过', updated_text)
+            self.assertIn('距恢复', updated_text)
+            self.assertIn('待确认', updated_text)
+            self.assertEqual(updated_text.count('22.5%'), 1)
+            self.assertIn('同步于 ', updated_text)
+            self.assertIn('22.5%', updated_text)
             self.assertIn('Gemini 周额度', updated_text)
-            self.assertIn('6.2% 已用', updated_text)
+            self.assertIn('6.2%', updated_text)
             self.assertIn('Claude/GPT 5小时窗口', updated_text)
             self.assertIn('Claude/GPT 周额度', updated_text)
             self.assertIn('AI Credits 余额', updated_text)
@@ -224,7 +346,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             await page.locator('#btnRefreshAntigravity').click()
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('已实时同步最新余量')")
             refreshed_text = await page.locator('#providerGrid').inner_text()
-            self.assertIn('33.3% 已用', refreshed_text)
+            self.assertIn('33.3%', refreshed_text)
             self.assertNotIn('已恢复 恢复', refreshed_text)
 
             # Second immediate click shows cooldown feedback cleanly
@@ -241,10 +363,10 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
 
             # Once 3p has active consumption (>0%), expand to full progress row
             quotas['antigravity']['buckets'][2]['usedPercent'] = 15.0
-            await page.evaluate('fetchProviderQuotas()')
+            await page.evaluate("queueQuotaCheck(quotaCards.get('antigravity'))")
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('Claude/GPT 5小时窗口')")
             expanded_text = await page.locator('#providerGrid').inner_text()
-            self.assertIn('15% 已用', expanded_text)
+            self.assertIn('15%', expanded_text)
             self.assertIsNone(await page.evaluate('window.__xss'))
             self.assertEqual(errors, [])
 
@@ -290,6 +412,8 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             page.on('pageerror', lambda err: errors.append(str(err)))
             await page.locator('#pageTabs button[data-page="quota"]').click()
             await page.wait_for_function("document.querySelectorAll('#providerGrid .card').length === 9")
+            await page.get_by_text('待首次出账', exact=False).wait_for()
+            await page.locator('#pageBadgeQuota').filter(has_text='⚠️').wait_for()
             self.assertIn('⚠️', await page.locator('#pageBadgeQuota').inner_text())
             grid_text = await page.locator('#providerGrid').inner_text()
             self.assertIn('Google Gemini（付费 API）', grid_text)
@@ -321,7 +445,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                 'billAdjustment': 727.0,
                 'billTax': 73.0,
             }
-            await page.evaluate('fetchProviderQuotas()')
+            await page.evaluate("queueQuotaCheck(quotaCards.get('google_billing'))")
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('¥138.68')")
             paid_text = await page.locator('[data-provider-card="google_billing"]').inner_text()
             self.assertIn('Gemini API 使用费（JPY）', paid_text)
@@ -353,7 +477,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                 'billAdjustment': 0.0,
                 'billTax': 15.0,
             }
-            await page.evaluate('fetchProviderQuotas()')
+            await page.evaluate("queueQuotaCheck(quotaCards.get('google_billing'))")
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('¥200.50')")
             net_pos_text = await page.locator('[data-provider-card="google_billing"]').inner_text()
             self.assertIn('¥200.50', net_pos_text)
@@ -414,6 +538,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             page.on('pageerror', lambda err: errors.append(str(err)))
             await page.locator('#pageTabs button[data-page="quota"]').click()
             await page.wait_for_function("document.querySelectorAll('#providerGrid .card').length === 10")
+            await page.get_by_text('账户余额（CNY）', exact=True).wait_for()
             self.assertEqual(await page.locator('#pageBadgeQuota').inner_text(), '10')
             tc_text = await page.locator('[data-provider-card="tencent_billing"]').inner_text()
             self.assertIn('账户余额（CNY）', tc_text)
@@ -422,7 +547,10 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('余额实时', tc_text)
             self.assertIsNone(await page.evaluate('window.__xss_tc'))
 
-            # Row 3: google_billing + tencent_billing as 2 half-width cards
+            ids = await page.locator('#providerGrid > .card').evaluate_all(
+                '(cards) => cards.map(card => card.dataset.providerCard)')
+            self.assertEqual(ids[2:7], ['google_billing', 'tencent_billing', 'zhipu', 'neurospark', 'kimi'])
+            # Row 2: google_billing + tencent_billing as 2 half-width cards
             half_cards = page.locator('#providerGrid .card.card-half')
             self.assertEqual(await half_cards.count(), 2)
             hb0 = await half_cards.nth(0).bounding_box()
@@ -439,12 +567,65 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             # Fallback state without balance permission shows read-only bill summary cleanly
             quotas['tencent_billing']['balanceAvailable'] = False
             quotas['tencent_billing']['balanceCny'] = None
-            await page.evaluate('fetchProviderQuotas()')
+            await page.evaluate("queueQuotaCheck(quotaCards.get('tencent_billing'))")
             await page.wait_for_function("document.getElementById('providerGrid').innerText.includes('纯只读账单')")
             fb_text = await page.locator('[data-provider-card="tencent_billing"]').inner_text()
             self.assertIn('本月成本（CNY）', fb_text)
             self.assertIn('¥12.98', fb_text)
             self.assertEqual(errors, [])
+
+
+    async def test_quota_cards_render_independently_and_retry_only_failed_provider(self):
+        providers = [
+            {'id': name, 'label': name, 'baseUrl': 'https://example.test', 'quotaType': 'tikhub_balance'}
+            for name in ('slow', 'fast', 'third', 'fourth')
+        ]
+        release_slow = asyncio.Event()
+        counts = Counter()
+        active = peak = 0
+        seen_queries = []
+
+        async def handle_quota(route, pid, query):
+            nonlocal active, peak
+            counts[pid] += 1
+            seen_queries.append((pid, query))
+            active += 1
+            peak = max(peak, active)
+            try:
+                if pid == 'slow':
+                    await asyncio.wait_for(release_slow.wait(), timeout=10)
+                await asyncio.sleep(0.05)
+                if pid == 'fast' and counts[pid] == 2:
+                    await route.fulfill(status=502, json={'error': '供应商暂不可用'})
+                else:
+                    await route.fulfill(json={'balance': counts[pid], 'quotaFetchedAt': time.time() * 1000})
+            finally:
+                active -= 1
+
+        async with quota_page(providers, {}, quota_handler=handle_quota, use_clock=True) as page:
+            await page.locator('[data-page="quota"]').click()
+            fast = page.locator('[data-provider-card="fast"]')
+            await fast.get_by_text('$1.00', exact=True).wait_for()
+            self.assertIn('正在查询', await page.locator('[data-provider-card="slow"]').inner_text())
+            release_slow.set()
+            await page.locator('[data-provider-card="slow"]').get_by_text('$1.00', exact=True).wait_for()
+            await page.locator('[data-provider-card="fourth"]').get_by_text('$1.00', exact=True).wait_for()
+            self.assertEqual(peak, 3)
+
+            await fast.get_by_role('button', name='刷新 fast').click()
+            await fast.get_by_text('供应商暂不可用', exact=False).wait_for()
+            self.assertIn('$1.00', await fast.inner_text())
+            self.assertIn('上次数据', await fast.inner_text())
+            self.assertIn(('fast', 'refresh=1'), seen_queries)
+
+            await page.clock.fast_forward(31000)
+            await fast.get_by_text('$3.00', exact=True).wait_for()
+            self.assertEqual(counts, Counter({'fast': 3, 'slow': 1, 'third': 1, 'fourth': 1}))
+            self.assertNotIn('上次数据', await fast.inner_text())
+
+            await page.locator('[data-page="monitor"]').click()
+            await page.locator('[data-page="quota"]').click()
+            self.assertEqual(sum(counts.values()), 6)
 
 
 if __name__ == '__main__':

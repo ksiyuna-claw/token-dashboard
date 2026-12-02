@@ -147,6 +147,42 @@ class TeleprompterTests(unittest.TestCase):
         self.assertEqual(self.page.locator('#page-teleprompter.reading').count(), 0)
         self.assertEqual(self.errors, [])
 
+    def test_voice_skip_rewind_status_height_and_edit_exit(self):
+        target = '窗边那盏蓝色台灯照亮桌角'
+        earlier = '门口的红色雨伞已经晾干'
+        draft = ['今天先来讲个故事', earlier] + ['这段暂时略过留到下次细讲'] * 10 + [target, '最后一句']
+        self.page.set_viewport_size({'width': 850, 'height': 700})
+        self.ui.locator('#draft').fill('\n'.join(draft))
+        self.ui.locator('#start').click()
+        self.ui.get_by_text('正在听 · 请从高亮句开始讲', exact=True).wait_for()
+        frame = self.page.frame(url=lambda url: urlsplit(url).path == '/teleprompter/index.html')
+        height = frame.evaluate("document.querySelector('#viewport').clientHeight")
+        for words in ['短', '这是一段跟稿件完全没有关系的插话' * 2, target.replace('蓝色', '蓝的')]:
+            frame.evaluate('text => testRecognizer.events.result({result:{text}})', words)
+            self.assertEqual(frame.evaluate("document.querySelector('#viewport').clientHeight"), height)
+        self.assertEqual(self.ui.locator('.cue.current').inner_text(), draft[-1])
+        frame.evaluate('text => testRecognizer.events.result({result:{text}})', earlier)
+        self.assertEqual(self.ui.locator('.cue.current').get_attribute('data-index'), '2')
+        self.ui.locator('#edit').click()
+        self.assertEqual(frame.evaluate('testTrack.readyState'), 'ended')
+        self.assertTrue(self.ui.locator('#draft').is_visible())
+
+    def test_edit_while_microphone_permission_is_pending(self):
+        frame = self.page.frame(url=lambda url: urlsplit(url).path == '/teleprompter/index.html')
+        frame.wait_for_selector('#draft:not([readonly])')
+        frame.evaluate("""() => {
+            const open = navigator.mediaDevices.getUserMedia;
+            navigator.mediaDevices.getUserMedia = opts =>
+                new Promise(resolve => { window.grant = () => resolve(open(opts)); });
+        }""")
+        self.ui.locator('#draft').fill('今天讲个故事')
+        self.ui.locator('#start').click()
+        frame.wait_for_function("typeof grant === 'function'")
+        self.ui.locator('#edit').click()
+        frame.evaluate('grant()')
+        frame.wait_for_function("window.testTrack?.readyState === 'ended'")
+        self.assertTrue(self.ui.locator('#draft').is_visible())
+
     def test_retake_buttons_and_shortcuts_preserve_timed_playback(self):
         self.ui.locator('#draft').fill('开场。\n这是要重拍的一句。\n现在继续往下讲。\n收工。')
         self.ui.locator('input[value=timed]').check()

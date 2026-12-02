@@ -25,16 +25,19 @@
 | 公网 | https://token-dashboard.crypto-signal.work/ | cloudflared `quant-dashboard` 隧道（与量化看板家族共用，配置在 `~/.cloudflared/config.yml`）。**传输协议=http2（TCP 443）**，2026-10-16 起长期固定：当日家网持续阻断 UDP 7844（QUIC）致整条隧道 530/1033，降级 http2 后恢复且为官方标准处置；**勿切回 quic**（该网络 UDP 长会话不可靠，且显式钉 quic 会关闭自动降级）。根因分析与排障档案：`ai_workspace/tickets/1016-cloudflared隧道修复/` |
 | 手机查数 | TG发「查token」 | 触发 `ai_workspace/scripts/token_usage_push.py` 推送（手动口令模式，无自动调度） |
 
-## 功能全景（2026-12-01）
+## 功能全景（2026-12-02）
 
-页面顶部有 6 个页卡。运营监控（`#monitor`）为首页，另有额度与费用（`#quota`）、活跃项目（`#projects`）、运维与任务（`#ops`）、审片（`#review`）和我的提词器（`#teleprompter`）。
+页面顶部有 7 个页卡。运营监控（`#monitor`）为首页，另有额度与费用（`#quota`）、活跃项目（`#projects`）、运维与任务（`#ops`）、审核（`#review`，含文稿审核与审片）、我的提词器（`#teleprompter`）和意见箱（`#suggestions`）。
+
+按住顶部任一页卡，拖到另一页卡上松开，即可移到该位置；其间的页卡依次顺移。拖动时，带名称和角标的页卡浮影跟随指针，蓝线标出插入位置；松开后会短暂提示新的位次。鼠标和触屏均可操作，键盘聚焦页卡后可用 Alt + 左右方向键移动。顺序保存在当前浏览器，同一访问地址刷新后继续沿用。
 
 | 区块（所属页卡） | 内容（代码实锤） | 数据源 |
 |------|------|--------|
-| 📜 我的提词器 | 粘贴口播稿或导入 TXT。语音跟随按说出的台词换行，匀速模式按设定速度滚动。拖动阅读红线可以调整高度，底部可以开关。速度、字号和文字栏宽可拖动或点「− / +」微调。点「设重拍点」或按 M 标记当前句，点旁边的返回按钮或按 R 从标记处重拍。支持点句跳转和镜像。 | 当前浏览器记住稿件、重拍点、两种速度、字号、栏宽和红线设置。改稿后可重新标记。普通话在设备内实时识别，首次加载约 50 MB。[打开提词器](https://token-dashboard.crypto-signal.work/#teleprompter) |
-| 🎬 审片（[手机审片](https://token-dashboard.crypto-signal.work/#review)） | 沿用看板登录。选择版本，播放或拖动预览，在当前时间点提交意见。点时间回看对应画面，点编辑可修改文字并保留时间，删除前会再次确认。 | 本机登记的 MP4、`videos.json` 与 `notes.sqlite` |
+| 📜 我的提词器 | 粘贴口播稿或导入 TXT。语音跟随支持略过几句或回读附近台词，返回编辑稿件时关闭麦克风，匀速模式按设定速度滚动。拖动阅读红线可以调整高度，底部可以开关。速度、字号和文字栏宽可拖动或点「− / +」微调。点「设重拍点」或按 M 标记当前句，点旁边的返回按钮或按 R 从标记处重拍。支持点句跳转和镜像。 | 当前浏览器记住稿件、重拍点、两种速度、字号、栏宽和红线设置。改稿后可重新标记。普通话在设备内实时识别，首次加载约 50 MB。[打开提词器](https://token-dashboard.crypto-signal.work/#teleprompter) |
+| ✅ 审核（[文稿审核与审片](https://token-dashboard.crypto-signal.work/#review)） | 沿用看板登录与 `#review` 入口，顶部拆分为「📝 文稿审核」与「🎬 审片」双子栏。文稿审核将纯口播正文与送审备注分离（备注默认折叠，正文区干净易改），支持精准纯口播字数与时长估算、行级改动对比（Diff）、提交修改、一键「📜 送进提词器」（试讲中不移出待审）及点「✅ 确认定稿」后自动同步进「我的提词器」并退出待审列表回到空态（历史版本完整保留）；审片完整保留原版本切换、视频拖动播放及时间点留言/编辑/删除。 | `~/Library/Application Support/KuangReviewDesk/` 下的 `docs.json`、`teleprompter_script.json`、`videos.json`、MP4 与 `notes.sqlite`（`notes` 与 `doc_revisions` 表） 审片默认打开最近登记的视频，版本列表从新到旧，可手动切换。 |
+| 📮 意见箱（[查看意见箱](https://token-dashboard.crypto-signal.work/#suggestions)） | 只读查看待审建议的日期、来源、正文和拟改位置。已审归档按月展开，显示原提案与审定结果。打开页卡或点「刷新意见箱」重新读取。 | 虾厂意见箱的 `待审规则建议.md` 和 `已审归档/YYYY-MM.md` |
 | 🦐 虾厂员工（运营监控） | 13 位员工卡片。分别显示本人、分身或后台程序工作、等待审核／云端结果、空闲或状态待确认，保留模型标签+7个tab：主会话/心跳/子代理/Slash/微信Bot/系统/全部 | `/agent-status`（15秒轮询）+ `/sessions-json` |
-| 📦 模型供应商额度（独立页卡 `#quota`） | Codex / **Antigravity（跨 2 列双栏宽卡：左 Gemini 5h/周、右 Claude·GPT 5h/周，支持「🔄 刷新」启动官方 agy，等有效额度快照写入后自动关闭）** / Kimi / 智谱国内 / NeuroSpark / **Google Gemini（付费 API，半宽卡：BigQuery 账单导出分列 Gemini API 使用费、促销赠金与折扣抵扣、API 净费用、账单调整及税费，不推断预付状态）** / **腾讯云（聚萤科技，2026-11-27 上线半宽卡：纯只读 CAM 策略查实时现金余额 + 本月实付/成本与产品分项）** / RunPod / TikHub / DeepSeek（尾位）共 **10 张卡**（12 列网格：`4+8` / `4+4+4` / `6+6` / `4+4+4` 齐整满排，页卡角标透传额度危险告警） | `/providers` 列表 + `/quota/<id>` 由独立模块 `dashboard_quota.py` 统一代理与缓存（60s / 300s / 600s TTL+旧缓存兜底）。Codex=读 `~/.codex/auth.json`；**Antigravity=纯只读 `data/antigravity_quota.json`**；**Google Gemini=只读 `data/gcp_billing_sa.json` 经本地 `cryptography` 签 JWT 查 BigQuery**；**腾讯云=读 `config.json` `tencent_billing`（纯只读 `QcloudFinanceBillReadOnlyAccess` + 自定义 `finance:DescribeAccountBalance`，零支付权限）经纯标准库 TC3-HMAC-SHA256 直连 `billing.tencentcloudapi.com`**；RunPod/TikHub=`config.json`；NeuroSpark=`openclaw.json`+`curl_cffi` |
+| 📦 模型供应商额度（独立页卡 `#quota`） | Codex / **Antigravity（跨 2 列双栏宽卡：左 Gemini 5h/周、右 Claude·GPT 5h/周，支持「🔄 刷新」启动官方 agy，等有效额度快照写入后自动关闭）** / **Google Gemini（付费 API，半宽卡：BigQuery 账单导出分列 Gemini API 使用费、促销赠金与折扣抵扣、API 净费用、账单调整及税费，不推断预付状态）** / **腾讯云（聚萤科技，2026-11-27 上线半宽卡：纯只读 CAM 策略查实时现金余额 + 本月实付/成本与产品分项）** / 智谱国内 / NeuroSpark / Kimi / RunPod / TikHub / DeepSeek（尾位）共 **10 张卡**（12 列网格：`4+8` / `6+6` / `4+4+4` / `4+4+4` 齐整满排，页卡角标透传额度危险告警） | `/providers` 列表 + `/quota/<id>` 由独立模块 `dashboard_quota.py` 统一代理与缓存（60s / 300s / 600s TTL+旧缓存兜底）。Codex=读 `~/.codex/auth.json`；**Antigravity=纯只读 `data/antigravity_quota.json`**；**Google Gemini=只读 `data/gcp_billing_sa.json` 经本地 `cryptography` 签 JWT 查 BigQuery**；**腾讯云=读 `config.json` `tencent_billing`（纯只读 `QcloudFinanceBillReadOnlyAccess` + 自定义 `finance:DescribeAccountBalance`，零支付权限）经纯标准库 TC3-HMAC-SHA256 直连 `billing.tencentcloudapi.com`**；RunPod/TikHub=`config.json`；NeuroSpark=`openclaw.json`+`curl_cffi` |
 | 📦 Hermes 网关健康（运营监控） | 进程状态 + 心跳 + watchdog触发记录 + **TG通道状态四态**（connected ✅绿 / retrying（Xs未恢复）黄 / 冻结 ⚠️红告警醒目 / unknown ❓灰）；纯读展示零探测逻辑，四态判定全在后端 | `/agent-status` 的 `hermesHealth`（新增 `tg_state`/`tg_state_age` 字段，15秒轮询）；同源 watchdog v5.2（30min双信号自愈：进程+心跳+TG状态）读 `~/.hermes/gateway_state.json` |
 | 📬 邮箱监控（运营监控） | 未读邮件与今日收件状态；瞬时抖动/重启时保留上次正常数据并 15 秒自动重试，登录过期直报提示 | `email_monitor.py`（系统crontab每30分钟）写 `data/email_status.json` → `/email-status`（2分钟轮询） |
 | 🩺 系统健康（运营监控） | **7 卡片**：CPU / 内存 / Swap / 内置磁盘已用 / **ZHITAI 外置盘（容量与挂载状态）** / 负载 1m5m15m / CDP Chrome（含CDP异常警告条） | `/health-json`（30秒轮询） |
@@ -42,7 +45,9 @@
 | ⏱ 定时任务（运维与任务 `#ops`） | ① OpenClaw闹钟表（8列；静态字典+前缀规则动态生成，全量用途补全）② 系统crontab ③ LaunchAgent（含 `com.openclaw.*`/`com.shrimp.*`/`local.jgy-*`/`ai.*` 共20项）④ 心跳表；**内嵌子块**：Gateway健康+Web前端轮询说明表；另有独立总览页 `/cron` | `/cron-json` 读 `openclaw cron list` 等（5分钟轮询） |
 | 🖥️ 系统任务（运维与任务 `#ops`） | 16 项现役非 Gateway 衍生定时脚本与 launchd 常驻服务监控（虾厂运维巡检/清理/轮转/云端两层备份/定时重启/周日清理/智泰观察期备份/邮件/聚光萤/语音代理/国学 bot） | `/system-tasks`（15秒轮询） |
 
-**页面刷新机制**：虾厂状态+系统任务15秒 / 系统健康30秒 / 活跃项目扫盘+邮箱2分钟（邮箱瞬时失败15秒自动重试） / 额度+会话+定时任务5分钟（Antigravity 支持按钮实时同步，均不消耗LLM对话token）
+额度卡标题左侧的 ⠿ 可拖到另一张卡片上交换位置，也可以依次点两个 ⠿。桌面换位时 Antigravity 保留宽卡，Gemini 与 Claude/GPT 两组额度左右并排，同排卡片随可用宽度调整。手机上按新顺序单列显示。顺序保存在当前浏览器，可点「恢复默认顺序」还原。
+
+**页面刷新机制**：虾厂状态+系统任务15秒 / 系统健康30秒 / 活跃项目扫盘+邮箱2分钟（邮箱瞬时失败15秒自动重试） / 额度、会话和定时任务约 5 分钟。所有额度卡只在「额度与费用」页可见时自动查询，切回时补查过期卡片。离开后，已发出的查询可完成，排队及后续的自动查询暂停。页签角标保留上次已查到的结果。额度卡最多同时查 3 张，各自显示最近查询时间，单卡失败保留上次数据显示时间并在额度页内重试。每张卡可手动刷新。Codex、Antigravity、Kimi Coding Plan 和智谱的每个周期统一展示「额度已用」「周期已过」「距恢复」。前两项用等长刻度对照，缺少重置时间时显示「待确认」。Antigravity 保留模型分栏和快照同步时间。缺少快照或快照已满 5 分钟会自动启动官方 agy 更新，多个浏览器共用结果，自动和手动同步均无需发送对话。
 
 **监控覆盖边界（设计如此，非遗漏）**：dashscope（阿里百炼）只跑ASR/声图不走LLM——不监控；火山ark推理key查不了余额——不监控；硅基流动旧余额端点已废弃——暂不监控。
 
@@ -53,12 +58,17 @@ token_dashboard_server.py   ← HTTP服务 :18888（launchd常驻，项目目录
 dashboard_quota.py          ← 供应商发现、60s缓存兜底、各家额度代理与 Antigravity 本地快照适配器
 dashboard_projects.py       ← 活跃项目 项目状态.md 只读扫盘解析与待审规则计数
 dashboard_activity.py / dashboard_background.py / dashboard_status.py ← 员工工作状态实时采集三件套
-dashboard_review.py         ← 审片版本、视频分段传输和时间点意见
+dashboard_review.py         ← 统一审核模块：文稿在线改稿提交/历史版本 + 审片版本/分段播放/时间点意见
+dashboard_suggestions.py    ← 意见箱待审建议及月度归档的只读解析
 主要端点：
+  /review/docs               ← 已登记的待审/已审文稿列表（GET，不含本地绝对路径）
+  /review/docs/<id>          ← 读取单篇文稿正文与历史版本，或提交修改/确认定稿（GET / POST，台本定稿自动推送提词器）
+  /review/teleprompter       ← 读取或推送送进提词器的纯口播定稿（GET / POST，跨设备同步）
   /review/videos             ← 已登记的预览版本
   /review/media/<id>         ← 视频播放和拖动定位（GET / HEAD，支持 Range）
   /review/notes/<id>         ← 读取或提交该版本的时间点意见（GET / POST）
-  /                          ← 主页面（templates/token_dashboard.html，含 6 个页卡）
+  /suggestion-box            ← 待审建议与已审归档（只读，沿用看板登录）
+  /                          ← 主页面（templates/token_dashboard.html，含 7 个页卡）
   /teleprompter/             ← 提词页面与本机识别所需静态资源，源目录为 public/teleprompter/
   /cron                      ← 独立定时任务总览页（cron.html）
   /login /logout             ← 登录/登出（公网访问鉴权）
@@ -66,7 +76,7 @@ dashboard_review.py         ← 审片版本、视频分段传输和时间点意
   /sessions-json             ← 会话数据（代理 openclaw sessions）
   /providers                 ← 供应商列表（按openclaw.json动态）
   /quota/<id>                ← 各家额度代理
-  POST /quota/antigravity/refresh ← 启动无输入的官方 agy，最多等待 15 秒；新快照有效且时间推进后进入 15 秒冷却，超时保留旧额度
+  POST /quota/antigravity/refresh ← 手动启动无输入的官方 agy；加 ?mode=auto 时先复用未满 5 分钟的快照，仅缺失或过期才启动。最多等 15 秒，未取得新快照时保留旧额度
   /projects-status           ← 活跃项目进度只读扫盘（2分钟轮询，30s缓存，`?refresh=1` 即时重扫）
   /cron-json           ← 定时任务四层数据（cron list+crontab -l+launchctl list+心跳）
   /email-status        ← 邮箱监控状态
@@ -102,6 +112,8 @@ Kimi 有两套完全独立的 Key 体系，**不可混用**：
 2. **Coding Plan 额度端点**：`api.kimi.com/coding/v1/usages`，返回周额度（7天滚动）+ 5分钟频限 + 加油包余额
 3. **历史坑：必须带 User-Agent `KimiCLI/1.6`，否则 401**（2026-10-11实测已放宽，裸curl可通；若再遇401先加UA）
 4. **代理配置**：`api.kimi.com` 需走代理（同 DeepSeek/MiniMax）
+
+当前 Kimi 账号已由持有人确认会员过期。Kimi 返回空对象时，卡片显示「会员已过期」及查询时间。有数据时同时兼容旧版计数和新版 usages 比例。
 
 **返回数据示例**：
 ```json
@@ -168,3 +180,5 @@ MIT
 **执行插曲**：首轮分身异常中断（跑完零汇报+服务被杀停约20分钟，CEO 01:34手动救活），续接分身干净完成——见运维issue-0318。
 
 **跨天观察**：次日04:00网关重启窗口验证Y1修复效果（CEO认领）。
+
+提词器通过本项目的 `/teleprompter/` 路由读取 `public/teleprompter/`。新工作目录先运行 `python3 ops/prepare_teleprompter.py` 校验或安装语音资源，启动看板后打开 `/#teleprompter`。

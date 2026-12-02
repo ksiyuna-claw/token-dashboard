@@ -27,6 +27,7 @@ GCP_BILLING_DEFAULT_DATASET = 'billing_export'
 TENCENT_BILLING_CACHE_TTL = 300
 ANTIGRAVITY_REFRESH_COOLDOWN = 15
 ANTIGRAVITY_REFRESH_TIMEOUT = 15
+ANTIGRAVITY_SNAPSHOT_TTL = 300
 _SAFE_BQ_IDENT_RE = re.compile(r'^[A-Za-z0-9_]+$')
 _SAFE_GCP_PROJECT_RE = re.compile(r'^[a-z][a-z0-9-]{4,61}[a-z0-9]$')
 
@@ -60,6 +61,7 @@ _quota_cache = {}
 _quota_cache_lock = threading.Lock()
 _ag_refresh_lock = threading.Lock()
 _ag_last_refresh_ts = 0.0
+_ag_retry_after = 0.0
 _gcp_token_cache = {}
 _gcp_token_lock = threading.Lock()
 
@@ -80,30 +82,38 @@ class QuotaCache:
         self.ttl_seconds = ttl_seconds
         self._store = _quota_cache if store is None else store
         self._lock = _quota_cache_lock if lock is None else lock
+        self._provider_locks = {}
 
-    def get_or_fetch(self, provider_id, fetcher, timeout_label='上游API'):
-        now = time.time()
+    def get_or_fetch(self, provider_id, fetcher, timeout_label='上游API', *, force=False):
         with self._lock:
-            entry = self._store.get(provider_id)
-            if entry and now - entry[0] < self.ttl_seconds:
-                return 200, entry[1]
-            stale = entry
+            provider_lock = self._provider_locks.setdefault(provider_id, threading.Lock())
+        # Only one upstream request per provider, including across browser tabs.
+        with provider_lock:
+            return self._read(provider_id, fetcher, timeout_label, force)
+
+    def _read(self, provider_id, fetcher, timeout_label, force):
+        with self._lock:
+            stale = self._store.get(provider_id)
+        ttl = min(self.ttl_seconds, 3) if force else self.ttl_seconds
+        if stale and time.time() - stale[0] < ttl:
+            return 200, dict(stale[1], quotaFetchedAt=int(stale[0] * 1000))
 
         try:
             data = fetcher()
+            if not isinstance(data, dict) or data.get('error'):
+                raise ValueError('供应商返回异常')
+            now = time.time()
             with self._lock:
                 self._store[provider_id] = (now, data)
-            return 200, data
+            return 200, dict(data, quotaFetchedAt=int(now * 1000))
         except (urllib.error.URLError, TimeoutError) as exc:
             if stale:
-                fallback = dict(stale[1])
-                fallback['cached'] = True
+                fallback = dict(stale[1], cached=True, quotaFetchedAt=int(stale[0] * 1000))
                 return 200, fallback
             return 504, {'error': f'{timeout_label}超时: {exc}' if timeout_label != '上游API' else '上游API超时', 'cached': False}
         except Exception as exc:
             if stale:
-                fallback = dict(stale[1])
-                fallback['cached'] = True
+                fallback = dict(stale[1], cached=True, quotaFetchedAt=int(stale[0] * 1000))
                 return 200, fallback
             msg = str(exc)
             if 'imeout' in msg or 'timed out' in msg:
@@ -345,7 +355,7 @@ def fetch_antigravity(snapshot_path, now_ms=None):
         return 200, {
             'available': False,
             'reason': 'no_snapshot',
-            'hint': '暂无快照 · 在终端打开一次 agy 即可自动同步',
+            'hint': '暂无额度快照',
         }
 
     try:
@@ -474,12 +484,22 @@ def refresh_antigravity_snapshot(
     cooldown_sec=ANTIGRAVITY_REFRESH_COOLDOWN,
     timeout_sec=ANTIGRAVITY_REFRESH_TIMEOUT,
     now_fn=time.time,
+    *,
+    automatic=False,
 ):
-    global _ag_last_refresh_ts
+    global _ag_last_refresh_ts, _ag_retry_after
     bin_path = agy_bin or shutil.which('agy') or os.path.expanduser('~/.local/bin/agy')
     with _ag_refresh_lock:
         status, previous = fetch_antigravity(snapshot_path)
-        elapsed = now_fn() - _ag_last_refresh_ts
+        now = now_fn()
+        hint = '显示上次快照' if previous.get('available') else '暂无可用配额快照'
+        if automatic:
+            if previous.get('available') and now * 1000 - previous['updatedAt'] < ANTIGRAVITY_SNAPSHOT_TTL * 1000:
+                return status, previous
+            if now < _ag_retry_after:
+                return status, dict(previous, refreshError=f'暂未收到新快照，{hint}')
+
+        elapsed = now - _ag_last_refresh_ts
         if _ag_last_refresh_ts and elapsed < cooldown_sec and previous.get('available'):
             return status, dict(previous, refreshed=False, snapshotUpdated=False, throttled=True,
                                 cooldownRemainingSec=max(1, round(cooldown_sec - elapsed)))
@@ -494,14 +514,15 @@ def refresh_antigravity_snapshot(
 
         if fresh is not None:
             _ag_last_refresh_ts = now_fn()
+            _ag_retry_after = 0.0
             return 200, dict(fresh, refreshed=True, snapshotUpdated=True, throttled=False, attempts=1)
 
-        hint = '显示上次快照' if previous.get('available') else '暂无可用配额快照'
+        _ag_retry_after = now_fn() + cooldown_sec
         return status, dict(previous, refreshed=False, snapshotUpdated=False, throttled=False,
                             attempts=1, refreshError=f'{error}，{hint}')
 
 
-def fetch_generic_quota(api_url, api_key, provider_id, cache=_DEFAULT_CACHE):
+def fetch_generic_quota(api_url, api_key, provider_id, cache=_DEFAULT_CACHE, *, force=False):
     def _fetch():
         headers = {'Authorization': 'Bearer ' + api_key}
         if 'kimi.com/coding' in api_url:
@@ -513,10 +534,10 @@ def fetch_generic_quota(api_url, api_key, provider_id, cache=_DEFAULT_CACHE):
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read())
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='上游API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='上游API', force=force)
 
 
-def fetch_runpod(api_key, provider_id, cache=_DEFAULT_CACHE):
+def fetch_runpod(api_key, provider_id, cache=_DEFAULT_CACHE, *, force=False):
     def _fetch():
         gql_req = urllib.request.Request(
             'https://api.runpod.io/graphql?api_key=' + quote(api_key),
@@ -554,10 +575,10 @@ def fetch_runpod(api_key, provider_id, cache=_DEFAULT_CACHE):
             'pods': pod_list,
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='RunPod API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='RunPod API', force=force)
 
 
-def fetch_tikhub(api_key, provider_id, cache=_DEFAULT_CACHE):
+def fetch_tikhub(api_key, provider_id, cache=_DEFAULT_CACHE, *, force=False):
     def _fetch():
         from curl_cffi import requests as cffi_requests
 
@@ -584,10 +605,10 @@ def fetch_tikhub(api_key, provider_id, cache=_DEFAULT_CACHE):
             'active': active,
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='TikHub API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='TikHub API', force=force)
 
 
-def fetch_neurospark(api_key, provider_id, cache=_DEFAULT_CACHE):
+def fetch_neurospark(api_key, provider_id, cache=_DEFAULT_CACHE, *, force=False):
     def _fetch():
         from curl_cffi import requests as cffi_requests
 
@@ -634,10 +655,10 @@ def fetch_neurospark(api_key, provider_id, cache=_DEFAULT_CACHE):
             ],
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='NeuroSpark API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='NeuroSpark API', force=force)
 
 
-def fetch_codex(provider_id, codex_auth_path=None, cache=_DEFAULT_CACHE):
+def fetch_codex(provider_id, codex_auth_path=None, cache=_DEFAULT_CACHE, *, force=False):
     codex_auth_path = codex_auth_path or os.path.expanduser('~/.codex/auth.json')
 
     def _fetch():
@@ -680,7 +701,7 @@ def fetch_codex(provider_id, codex_auth_path=None, cache=_DEFAULT_CACHE):
             'hasCredits': (raw.get('credits') or {}).get('has_credits'),
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='Codex API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='Codex API', force=force)
 
 
 def _b64u_encode(raw_bytes):
@@ -761,6 +782,8 @@ def fetch_gcp_billing(
     cache=_GCP_BILLING_CACHE,
     opener=_PROXY_OPENER,
     now_fn=time.time,
+    *,
+    force=False,
 ):
     """Query current-month spend and promotional credit usage from BigQuery Billing Export."""
     if not _SAFE_BQ_IDENT_RE.match(str(dataset or '')):
@@ -889,7 +912,7 @@ def fetch_gcp_billing(
             'lastExportTime': str(last_export_time) if last_export_time else None,
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='Google BigQuery API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='Google BigQuery API', force=force)
 
 
 def _to_finite_float(value, default=0.0):
@@ -958,6 +981,8 @@ def fetch_tencent_billing(
     cache=_TENCENT_BILLING_CACHE,
     opener=_DIRECT_OPENER,
     now_fn=time.time,
+    *,
+    force=False,
 ):
     """Query Tencent Cloud read-only account balance and current-month billing/cost summary."""
     if not secret_id or not secret_key:
@@ -1055,10 +1080,10 @@ def fetch_tencent_billing(
             'products': products,
         }
 
-    return cache.get_or_fetch(provider_id, _fetch, timeout_label='腾讯云计费 API')
+    return cache.get_or_fetch(provider_id, _fetch, timeout_label='腾讯云计费 API', force=force)
 
 
-def fetch_quota(provider, antigravity_snapshot_path, codex_auth_path=None, cache=_DEFAULT_CACHE):
+def fetch_quota(provider, antigravity_snapshot_path, codex_auth_path=None, cache=_DEFAULT_CACHE, *, force=False):
     """Dispatch quota query by provider quotaType."""
     qtype = provider.get('quotaType')
     pid = provider.get('id')
@@ -1068,6 +1093,7 @@ def fetch_quota(provider, antigravity_snapshot_path, codex_auth_path=None, cache
         return fetch_gcp_billing(
             provider['saPath'],
             provider_id=pid,
+            force=force,
             dataset=provider.get('dataset') or GCP_BILLING_DEFAULT_DATASET,
         )
     if qtype == 'tencent_billing':
@@ -1075,13 +1101,14 @@ def fetch_quota(provider, antigravity_snapshot_path, codex_auth_path=None, cache
             provider['secretId'],
             provider['secretKey'],
             provider_id=pid,
+            force=force,
         )
     if qtype == 'runpod_gpu':
-        return fetch_runpod(provider['apiKey'], pid, cache=cache)
+        return fetch_runpod(provider['apiKey'], pid, cache=cache, force=force)
     if qtype == 'tikhub_balance':
-        return fetch_tikhub(provider['apiKey'], pid, cache=cache)
+        return fetch_tikhub(provider['apiKey'], pid, cache=cache, force=force)
     if qtype == 'neurospark_usage':
-        return fetch_neurospark(provider['apiKey'], pid, cache=cache)
+        return fetch_neurospark(provider['apiKey'], pid, cache=cache, force=force)
     if qtype == 'codex_usage':
-        return fetch_codex(pid, codex_auth_path=codex_auth_path, cache=cache)
-    return fetch_generic_quota(provider['quotaApi'], provider['apiKey'], pid, cache=cache)
+        return fetch_codex(pid, codex_auth_path=codex_auth_path, cache=cache, force=force)
+    return fetch_generic_quota(provider['quotaApi'], provider['apiKey'], pid, cache=cache, force=force)

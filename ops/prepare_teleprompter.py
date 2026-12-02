@@ -14,7 +14,6 @@ import zlib
 
 PROJECT = Path(__file__).resolve().parents[1]
 PUBLIC = PROJECT / 'public' / 'teleprompter'
-STATIC_ROOT = Path.home() / '.openclaw/workspace/ai_workspace/scripts'
 ENGINE_URL = 'https://registry.npmjs.org/vosk-browser/-/vosk-browser-0.0.8.tgz'
 ENGINE_SHA256 = '29504515526e974f4cb053cf08811c4de5fb2a74007c0a5a957db50eaa8d5d0c'
 MODEL_URL = 'https://alphacephei.com/vosk/models/vosk-model-small-cn-0.22.zip'
@@ -88,11 +87,7 @@ def main():
                 raise ValueError('浏览器模型包校验失败')
             candidate.replace(model)
 
-    mount = STATIC_ROOT / 'teleprompter'
-    if mount.resolve() != PUBLIC:
-        # Never replace an existing entry belonging to a different application.
-        mount.symlink_to(PUBLIC, target_is_directory=True)
-    print('已就绪', mount, '→', PUBLIC)
+    print('提词器资源已就绪', PUBLIC)
 
 
 if __name__ == '__main__':

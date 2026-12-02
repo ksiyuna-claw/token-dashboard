@@ -13,7 +13,8 @@ ORIGIN = 'http://token-dashboard.test'
 
 
 @asynccontextmanager
-async def projects_page(projects_payload, refresh_urls, health_state, email_handler, cron_payload=None, sys_tasks=None):
+async def projects_page(projects_payload, refresh_urls, health_state, email_handler, cron_payload=None, sys_tasks=None,
+                        extra_routes=None):
     async with async_playwright() as playwright:
         with tempfile.TemporaryDirectory(prefix='dashboard-projects-chrome-') as profile:
             context = await playwright.chromium.launch_persistent_context(
@@ -31,6 +32,8 @@ async def projects_page(projects_payload, refresh_urls, health_state, email_hand
                     await route.abort()
                 elif url.path == '/':
                     await route.fulfill(content_type='text/html; charset=utf-8', body=TEMPLATE.read_bytes())
+                elif extra_routes and url.path in extra_routes:
+                    await route.fulfill(**extra_routes[url.path]())
                 elif url.path == '/projects-status':
                     if 'refresh=1' in url.query:
                         refresh_urls.append(route.request.url)
@@ -67,6 +70,71 @@ async def projects_page(projects_payload, refresh_urls, health_state, email_hand
 
 
 class ProjectsPageTests(unittest.IsolatedAsyncioTestCase):
+    async def test_suggestions_and_review_states_on_mobile(self):
+        video = {'id': 'sample', 'stage': '粗剪', 'title': '测试视频'}
+        versions = []
+        doc_state = {
+            'id': 'ep002-script', 'kind': '台本', 'title': 'EP002 测试台本',
+            'stage': 'v0.2 初稿', 'status': 'pending', 'summary': '可直接在线改稿',
+            'updated_at': '2026-12-02 09:00:00', 'version': 0, 'revision_count': 0,
+            'content': '第一句原始台词。', 'original_content': '第一句原始台词。', 'revisions': [],
+        }
+        docs_list = []
+        entry = {
+            'date': '2026-11-29', 'source': '水母', 'target': '虾厂工作手册',
+            'proposal': '<img src=x onerror="window.__xss=1">', 'result': '**已批准**<br>已写入手册',
+        }
+        suggestions = {'pending': [entry], 'archives': [{'month': '2026-11', 'entries': [entry]}]}
+
+        def handle_doc_route():
+            return {'json': doc_state}
+
+        routes = {
+            '/review/docs': lambda: {'json': docs_list},
+            '/review/docs/ep002-script': handle_doc_route,
+            '/review/videos': lambda: {'status': 503, 'json': {}} if versions is None else {'json': versions},
+            '/review/notes/sample': lambda: {'json': []},
+            '/suggestion-box': lambda: {'json': suggestions},
+        }
+        async with projects_page({'projects': []}, [], {'data': {}}, lambda: (200, {}), extra_routes=routes) as page:
+            await page.set_viewport_size({'width': 390, 'height': 844})
+            await page.locator('#review-tab').click()
+            await page.get_by_role('heading', name='暂无待审文稿').wait_for()
+            self.assertFalse(await page.locator('#doc-desk').is_visible())
+
+            docs_list.append({k: doc_state[k] for k in ('id', 'kind', 'title', 'stage', 'status', 'summary', 'updated_at', 'version', 'revision_count')})
+            await page.get_by_role('button', name='检查新文稿').click()
+            await page.get_by_role('heading', name='EP002 测试台本').wait_for()
+            await page.locator('#doc-editor').fill('第一句改过的台词。')
+            await page.get_by_role('button', name='查看改动对比').click()
+            await page.locator('#doc-diff .doc-diff-add').wait_for()
+            self.assertTrue(await page.evaluate('document.documentElement.scrollWidth === innerWidth'))
+
+            await page.locator('#review-subtab-videos').click()
+            await page.get_by_role('heading', name='暂无待审片段').wait_for()
+            self.assertFalse(await page.locator('#review-desk').is_visible())
+            versions = None
+            await page.get_by_role('button', name='检查新版本').click()
+            await page.get_by_role('heading', name='暂时打不开审片室').wait_for()
+            versions = [video]
+            await page.get_by_role('button', name='重试', exact=True).click()
+            await page.get_by_role('heading', name='测试视频').wait_for()
+            self.assertFalse(await page.locator('#review-welcome').is_visible())
+
+            await page.get_by_role('tab', name='意见箱').click()
+            await page.locator('#suggestions-pending .suggestion-card').wait_for()
+            self.assertIn('#suggestions', page.url)
+            self.assertEqual(await page.locator('#suggestions-pending img').count(), 0)
+            self.assertIn(entry['proposal'], await page.locator('#suggestions-pending').inner_text())
+            self.assertIsNone(await page.evaluate('window.__xss'))
+            await page.locator('#suggestions-archives summary').click()
+            await page.get_by_text('已批准', exact=True).wait_for()
+            suggestions['pending'] = []
+            await page.get_by_role('button', name='刷新意见箱').click()
+            await page.get_by_text('暂无待审建议', exact=True).wait_for()
+            self.assertTrue(await page.locator('#suggestions-archives details').get_attribute('open') is not None)
+            self.assertTrue(await page.evaluate('document.documentElement.scrollWidth === innerWidth'))
+
     async def test_three_tabs_zhitai_disk_email_resilience_and_xss(self):
         now_ms = int(time.time() * 1000)
         projects = [

@@ -148,9 +148,11 @@ class DashboardQuotaTests(unittest.TestCase):
             return {'balance': 12.34}
 
         status1, data1 = cache.get_or_fetch('testp', ok_fetcher)
-        self.assertEqual((status1, data1), (200, {'balance': 12.34}))
+        self.assertEqual(status1, 200)
+        self.assertEqual(data1['balance'], 12.34)
+        self.assertGreater(data1['quotaFetchedAt'], 0)
         status2, data2 = cache.get_or_fetch('testp', ok_fetcher)
-        self.assertEqual((status2, data2), (200, {'balance': 12.34}))
+        self.assertEqual((status2, data2), (200, data1))
         self.assertEqual(len(calls), 1)
 
         # Force cache expiry and simulate upstream failure -> stale fallback
@@ -159,11 +161,25 @@ class DashboardQuotaTests(unittest.TestCase):
         self.assertEqual(status3, 200)
         self.assertTrue(data3['cached'])
         self.assertEqual(data3['balance'], 12.34)
+        self.assertEqual(data3['quotaFetchedAt'], int(store['testp'][0] * 1000))
 
         # No stale cache + timeout -> 504
         status4, data4 = cache.get_or_fetch('missing_p', lambda: (_ for _ in ()).throw(TimeoutError('slow')), timeout_label='TestAPI')
         self.assertEqual(status4, 504)
         self.assertFalse(data4['cached'])
+
+    def test_manual_refresh_bypasses_ttl_and_coalesces_rapid_clicks(self):
+        store = {'provider': (time.time() - 60, {'balance': 7})}
+        cache = dq.QuotaCache(ttl_seconds=300, store=store, lock=threading.Lock())
+        status, old = cache.get_or_fetch('provider', lambda: {'balance': 9})
+        self.assertEqual((status, old['balance']), (200, 7))
+
+        status, fresh = cache.get_or_fetch('provider', lambda: {'balance': 9}, force=True)
+        self.assertEqual((status, fresh['balance']), (200, 9))
+        self.assertGreater(fresh['quotaFetchedAt'], old['quotaFetchedAt'])
+
+        status, recent = cache.get_or_fetch('provider', lambda: {'balance': 10}, force=True)
+        self.assertEqual((status, recent), (200, fresh))
 
     def test_refresh_waits_for_idle_cli_write_then_enforces_cooldown(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(dq, '_ag_last_refresh_ts', 0):
@@ -208,6 +224,27 @@ exec sleep 60
             self.assertFalse(retry['throttled'])
             self.assertFalse(retry['snapshotUpdated'])
             self.assertIn('未收到新快照', retry['refreshError'])
+
+    def test_automatic_antigravity_refresh_reuses_fresh_and_recent_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+             patch.object(dq, '_ag_last_refresh_ts', 0), patch.object(dq, '_ag_retry_after', 0), \
+             patch.object(dq, '_wait_for_agy_snapshot', return_value=(None, '超时')) as wait:
+            snap = Path(tmp) / 'quota.json'
+            snap.write_text(json.dumps({'updatedAt': 1_000_000, 'quota': {'gemini': {'remaining_fraction': 0.6}}}))
+
+            _, fresh = dq.refresh_antigravity_snapshot(snap, now_fn=lambda: 1299, automatic=True)
+            self.assertEqual(fresh['updatedAt'], 1_000_000)
+            wait.assert_not_called()
+
+            for now in (1300, 1301):
+                _, stale = dq.refresh_antigravity_snapshot(snap, now_fn=lambda: now, automatic=True)
+                self.assertIn('显示上次快照', stale['refreshError'])
+                self.assertEqual(stale['updatedAt'], 1_000_000)
+            wait.assert_called_once()
+
+            # The manual button can retry immediately even after an automatic failure.
+            dq.refresh_antigravity_snapshot(snap, now_fn=lambda: 1302)
+            self.assertEqual(wait.call_count, 2)
 
     def test_codex_valid_pct_contract(self):
         for valid in (0, 0.0, 14, 99.5, 100):
@@ -337,14 +374,18 @@ class ServerRoutingAndHealthTests(unittest.TestCase):
             captured['data'] = data
 
         handler._send_json = fake_send_json
-        with patch.object(server, '_dq_refresh_antigravity', return_value=(200, {'available': True, 'refreshed': True})):
+        with patch.object(server, '_dq_refresh_antigravity', return_value=(200, {'available': True, 'refreshed': True})) as refresh:
             handler.do_POST()
+            refresh.assert_called_once_with(server._ANTIGRAVITY_SNAPSHOT_PATH, automatic=False)
+            handler.path += '?mode=auto'
+            handler.do_POST()
+            refresh.assert_called_with(server._ANTIGRAVITY_SNAPSHOT_PATH, automatic=True)
         self.assertEqual(captured['status'], 200)
         self.assertTrue(captured['data']['refreshed'])
 
         # Remote tunnel request without session cookie must hit auth challenge (302)
         remote = server.H.__new__(server.H)
-        remote.path = '/quota/antigravity/refresh'
+        remote.path = '/quota/antigravity/refresh?mode=auto'
         remote.client_address = ('198.51.100.1', 12345)
         remote.headers = {'CF-Connecting-IP': '198.51.100.1'}
         remote.wfile = io.BytesIO()

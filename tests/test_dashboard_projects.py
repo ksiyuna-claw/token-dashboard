@@ -8,7 +8,40 @@ from pathlib import Path
 from unittest.mock import patch
 
 import dashboard_projects as dp
+from dashboard_suggestions import read_suggestion_box
 import token_dashboard_server as server
+
+
+class SuggestionBoxTests(unittest.TestCase):
+    def test_current_and_monthly_tables_keep_their_original_content(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pending = root / '待审规则建议.md'
+            pending.write_text(
+                '| 日期 | 来源端 | 拟改位置 | 建议内容 | 状态 |\n'
+                '|---|---|---|---|---|\n'
+                '| 2026-11-28 | 水母 | 工作手册 | 旧建议 | 待审 |\n'
+                '| 2026-11-29 | 基围虾 | 工作手册 | 正文含示例与 A \\| B | 待审 |\n'
+                '| 2026-11-29 | 水母 | 工作手册 | 已经处理 | 已批准 |\n',
+                encoding='utf-8',
+            )
+            archive = root / '已审归档'
+            archive.mkdir()
+            for month in ('2026-10', '2026-11'):
+                (archive / f'{month}.md').write_text(
+                    f'| {month}-26 | 八爪鱼 | 手册 | 建议原文 | **已批准**<br>已写入手册 |\n',
+                    encoding='utf-8',
+                )
+            (archive / '说明.md').write_text('无需展示', encoding='utf-8')
+
+            box = read_suggestion_box(root)
+            self.assertEqual([entry['proposal'] for entry in box['pending']], ['正文含示例与 A | B', '旧建议'])
+            self.assertEqual(dp.count_pending_rules(pending), {'available': True, 'pendingCount': 2})
+            self.assertEqual([group['month'] for group in box['archives']], ['2026-11', '2026-10'])
+            self.assertEqual(box['archives'][0]['entries'][0]['result'], '**已批准**<br>已写入手册')
+
+            pending.unlink()
+            self.assertEqual(read_suggestion_box(root), {'pending': None, 'archives': box['archives']})
 
 
 class DashboardProjectsParserTests(unittest.TestCase):

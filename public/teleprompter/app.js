@@ -1,4 +1,4 @@
-import { alignSpeech, prepareScript, spokenText } from './alignment.js?v=1';
+import { alignSpeech, prepareScript, spokenText } from './alignment.js?v=2';
 import { SpeechSession } from './speech.js?v=2';
 
 const $ = id => document.getElementById(id);
@@ -340,7 +340,7 @@ function onSpeech(value, final) {
   if (heard === lastTranscript && !final) return;
   lastTranscript = final ? '' : heard;
   const next = alignSpeech(script.text, cursor, value, final);
-  if (next > cursor) {
+  if (next !== cursor) {
     cursor = next;
     const index = cueAt(i => script.cues[i].end > cursor);
     if (current !== index) mark(index);
@@ -362,6 +362,7 @@ function advance(time) {
 }
 
 function play() {
+  if (reader.hidden || state !== 'paused') return;
   if (completed) seek(0);
   if (mode === 'timed') {
     state = 'running';
@@ -389,6 +390,7 @@ function play() {
 }
 
 function openReader() {
+  if (!reader.hidden) return;
   script = prepareScript(draft.value);
   if (!script.cues.length) return;
   elements = script.cues.map((cue, index) => {
@@ -532,8 +534,60 @@ document.addEventListener('keydown', event => {
   if (event.key === ' ') $('toggle').click();
   else seek(current + (event.key === 'ArrowDown' ? 1 : -1));
 });
+function applyExternalDraft(text, title = '', updatedAt = '') {
+  if (typeof text !== 'string' || !text.trim()) return;
+  if (!reader.hidden) editDraft();
+  const normalized = text.replace(/\r\n?/g, '\n');
+  draft.value = normalized;
+  if (retakeIndex !== null) setRetakePoint(null);
+  try {
+    const next = { ...readSaved(), draft: normalized, retakeIndex: null, mode, speed, followSpeed, size, widthPercent, guidePercent, guideVisible, mirror };
+    if (updatedAt) {
+      next.syncedAt = updatedAt;
+      next.syncedDraft = normalized;
+    }
+    localStorage.setItem(storageKey, JSON.stringify(next));
+    stored = true;
+  } catch (_) { stored = false; }
+  updateDraftInfo();
+  $('edit-message').textContent = title ? `已载入审核台稿件：${title}` : '已从审核台载入最新台本。';
+}
+
+async function syncFromReviewServer() {
+  try {
+    const resp = await fetch('/review/teleprompter', { cache: 'no-store' });
+    if (!resp.ok || resp.redirected) return;
+    const data = await resp.json();
+    if (!data || typeof data.text !== 'string' || !data.text.trim()) return;
+    const latest = readSaved();
+    const serverTime = String(data.updated_at || '');
+    const serverText = data.text.replace(/\r\n?/g, '\n');
+    if (serverTime && latest.syncedAt === serverTime && draft.value === serverText) return;
+    const isUnmodified = !draft.value.trim() || (typeof latest.syncedDraft === 'string' && draft.value === latest.syncedDraft);
+    if (isUnmodified) {
+      applyExternalDraft(serverText, data.title || '', serverTime);
+    } else if (draft.value !== serverText) {
+      const msg = $('edit-message');
+      msg.textContent = `审核台有新定稿${data.title ? '（' + data.title + '）' : ''}：`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = '载入新稿';
+      btn.style.marginLeft = '8px';
+      btn.onclick = () => {
+        if (confirm('用审核台最新定稿替换当前口播稿？')) applyExternalDraft(serverText, data.title || '', serverTime);
+      };
+      msg.append(btn);
+    }
+  } catch (_) {}
+}
+
 window.addEventListener('message', event => {
-  if (event.origin === location.origin && event.source === parent && event.data === 'prompter-leave') editDraft();
+  if (event.origin !== location.origin || event.source !== parent) return;
+  if (event.data === 'prompter-leave') {
+    editDraft();
+  } else if (event.data && event.data.type === 'prompter-load-draft') {
+    applyExternalDraft(event.data.draft, event.data.title || '', event.data.updatedAt || '');
+  }
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && !reader.hidden && state !== 'paused') pause('页面已切到后台。回到这里后点继续。');
@@ -543,3 +597,4 @@ new ResizeObserver(layout).observe(viewport);
 controls();
 updateDraftInfo();
 draft.readOnly = false;
+syncFromReviewServer();

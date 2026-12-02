@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """虾厂 Token 看板 HTTP 服务"""
 import http.server, json, subprocess, os, time, urllib.request, urllib.error, threading, uuid, logging, logging.handlers, gc, resource, functools, plistlib, hmac, hashlib, base64, sqlite3, shutil  # B7(2026-09-11): sqlite3提模块级，原函数内重复import在循环调用下纯浪费；shutil(2026-11-11): 磁盘口径修正用
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import unquote, parse_qs, urlsplit
 
 # ── Auth 配置（JWT 无状态认证）─────────
 _AUTH_ENV_PATH = os.path.join(os.path.expanduser('~'), '.openclaw/workspace/ai_workspace/projects/2026-06-04-量化信息看板/.env')
@@ -56,6 +56,7 @@ from dashboard_quota import (
 )
 from dashboard_review import ReviewRoutes
 from dashboard_projects import scan_active_projects as _scan_active_projects
+from dashboard_suggestions import read_suggestion_box
 
 def _load_auth_password():
     """从量化看板 .env 读取 DASHBOARD_PASSWORD"""
@@ -1788,7 +1789,6 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             content_length = int(self.headers.get('Content-Length', 0))
             body = self.rfile.read(content_length).decode('utf-8')
             # parse application/x-www-form-urlencoded
-            from urllib.parse import parse_qs
             params = parse_qs(body)
             user = params.get('username', [''])[0]
             passwd = params.get('password', [''])[0]
@@ -1822,7 +1822,8 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
         if req_path == '/quota/antigravity/refresh':
             if not self._require_auth():
                 return
-            status, data = _dq_refresh_antigravity(_ANTIGRAVITY_SNAPSHOT_PATH)
+            automatic = parse_qs(urlsplit(self.path).query).get('mode') == ['auto']
+            status, data = _dq_refresh_antigravity(_ANTIGRAVITY_SNAPSHOT_PATH, automatic=automatic)
             self._send_json(status, data)
             return
         self.send_response(404)
@@ -1843,7 +1844,36 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
         _send_auth_challenge(self)
         return False
 
+    def send_head(self):
+        path = urlsplit(self.path).path
+        if path != '/teleprompter' and not path.startswith('/teleprompter/'):
+            return super().send_head()
+        # Both GET and HEAD serve this project's assets through the same route.
+        root = os.path.realpath(os.path.join(_PROJECT_DIR, 'public', 'teleprompter'))
+        relative = unquote(path.removeprefix('/teleprompter')).lstrip('/') or 'index.html'
+        if '..' in relative.split('/') or '\x00' in relative:
+            self.send_error(404)
+            return None
+        target = os.path.realpath(os.path.join(root, relative))
+        if os.path.commonpath([root, target]) != root or not os.path.isfile(target):
+            self.send_error(404)
+            return None
+        if path == '/teleprompter':
+            self.send_response(301)
+            self.send_header('Location', '/teleprompter/')
+            self.end_headers()
+            return None
+        previous = self.directory
+        self.directory = os.path.dirname(root)
+        try:
+            return super().send_head()
+        finally:
+            self.directory = previous
+
     def do_HEAD(self):
+        path = urlsplit(self.path).path
+        if (path == '/teleprompter' or path.startswith('/teleprompter/')) and not self._require_auth():
+            return
         if urlsplit(self.path).path.startswith('/review/'):
             if self._require_auth():
                 self.review_get(urlsplit(self.path).path)
@@ -1885,7 +1915,8 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             if not p:
                 self._send_json(404, {'error': f'Unknown provider: {pid}'})
                 return
-            status, data = _dq_fetch_quota(p, _ANTIGRAVITY_SNAPSHOT_PATH)
+            force = parse_qs(urlsplit(self.path).query).get('refresh') == ['1']
+            status, data = _dq_fetch_quota(p, _ANTIGRAVITY_SNAPSHOT_PATH, force=force)
             self._send_json(status, data)
         elif req_path == '/sessions-json':
             # 使用缓存层，避免每次轮询都 spawn CLI
@@ -2012,6 +2043,9 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             except Exception as e:
                 data = {'error': str(e)}
             self._send_json(200, data)
+        elif req_path == '/suggestion-box':
+            data = read_suggestion_box()
+            self._send_json(200, data, {'Cache-Control': 'private, no-store'})
         elif req_path == '/system-tasks':
             """系统任务栏数据（非Gateway衍生的定时任务进程，仅看板可见，不进TG推送）"""
             try:

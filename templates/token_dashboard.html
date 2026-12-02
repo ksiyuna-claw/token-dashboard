@@ -18,9 +18,27 @@
   .provider-grid > .card.card-wide { grid-column: span 8; }
   .provider-grid > .card.card-half { grid-column: span 6; }
   .provider-grid > .card.card-quarter { grid-column: span 3; }
+  @media (min-width: 901px) {
+    /* After the wide card moves, let the cards on each new row fill any spare columns. */
+    .provider-grid.moved-wide { display: flex; flex-wrap: wrap; }
+    .moved-wide > .card { flex: 1 0 calc((100% - 28px) / 3); }
+    .moved-wide > .card.card-wide { flex-basis: calc((200% - 14px) / 3); }
+    .moved-wide > .card.card-half { flex-basis: calc((100% - 14px) / 2); }
+    .moved-wide > .card.card-quarter { flex-basis: calc((100% - 42px) / 4); }
+  }
   .ag-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
   .ag-col { min-width: 0; }
   .ag-col + .ag-col { border-left: 1px solid rgba(48,54,61,0.55); padding-left: 20px; }
+  .provider-grid > .card { container-type: inline-size; }
+  @container (max-width: 440px) {
+    .ag-cols { grid-template-columns: 1fr; }
+    .ag-col + .ag-col { border-left: 0; padding-left: 0; border-top: 1px solid var(--border); }
+  }
+  .quota-toolbar { display: flex; align-items: center; justify-content: space-between; }
+  .quota-move { flex-shrink: 0; background: transparent; color: var(--dim); border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; cursor: grab; font-size: 16px; line-height: 1; }
+  .quota-move:hover, .quota-move:focus-visible { color: var(--text); border-color: var(--border); }
+  .quota-move[aria-pressed="true"], .card.swap-target { outline: 2px solid var(--blue); }
+  #providerGrid .provider-name { flex: 1; overflow-wrap: anywhere; }
   .ag-footer-credits { margin-top: 4px; border-top: 1px solid rgba(48,54,61,0.5); }
   .gcp-breakdown { padding: 4px 0 6px; border-bottom: 1px solid rgba(48,54,61,0.5); }
   .gcp-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 2px 0; font-size: 12px; }
@@ -57,8 +75,14 @@
   .quota-row .main-col { flex: 1; min-width: 0; }
   .quota-row .value { font-size: 18px; font-weight: 700; }
   .quota-row .sub { font-size: 11px; color: var(--dim); margin-top: 2px; }
-  .progress-bar { height: 6px; background: var(--border); border-radius: 3px; margin-top: 6px; overflow: hidden; }
-  .progress-bar .fill { height: 100%; border-radius: 3px; transition: width 0.5s; }
+  .quota-row.quota-cycle { display: grid; gap: 6px; padding: 9px 0; font-variant-numeric: tabular-nums; justify-content: stretch; }
+  .cycle-heading, .cycle-recovery { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .cycle-heading { font-size: 13px; margin-bottom: 2px; }
+  .cycle-metric { display: grid; grid-template-columns: auto minmax(12px, 1fr) 4em; align-items: center; gap: 8px; }
+  .cycle-metric, .cycle-recovery { color: var(--dim); font-size: 12px; }
+  .cycle-metric b, .cycle-recovery b { text-align: right; color: var(--text); }
+  .cycle-meter { height: 4px; background: var(--border); border-radius: 2px; overflow: hidden; }
+  .cycle-meter i { display: block; height: 100%; border-radius: inherit; }
   .countdown { font-size: 11px; color: var(--blue); }
   .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
   .tag-green { background: rgba(63,185,80,0.15); color: var(--green); }
@@ -185,9 +209,17 @@
   /* 顶层页面切换页卡（2026-11-25 运营监控 / 活跃项目） */
   .page-tabs { display: flex; gap: 8px; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 10px; align-items: center; flex-wrap: wrap; }
   .page-tab { background: var(--card); border: 1px solid var(--border); color: var(--dim); padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: inline-flex; align-items: center; gap: 6px; }
+  #pageTabs .page-tab { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #pageTabs .dragging { cursor: grabbing; opacity: .35; }
+  .page-tab-preview { position: fixed; z-index: 10000; pointer-events: none; margin: 0; border-color: var(--blue); color: var(--text); opacity: .93; box-shadow: 0 6px 18px rgba(0,0,0,.45); transition: none; white-space: nowrap; }
+  .page-tab-move-status { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 9999; background: var(--card); border: 1px solid var(--blue); border-radius: 8px; padding: 8px 14px; pointer-events: none; white-space: nowrap; }
+  .page-tab-move-status:empty { display: none; }
+  #pageTabs .drop-before { box-shadow: -4px 0 var(--blue); }
+  #pageTabs .drop-after { box-shadow: 4px 0 var(--blue); }
   .page-tab:hover { border-color: var(--blue); color: var(--text); }
   .page-tab.active { background: rgba(88,166,255,0.14); border-color: var(--blue); color: var(--blue); }
   .page-tab .tab-badge { margin-left: 2px; }
+  #pageBadgeQuota:empty, #pageBadgeReview:empty { display: none; }
   .page-panel { display: block; }
   .page-panel.hidden { display: none; }
   #prompter-frame { background: var(--bg); border: 0; display: block; width: 100%; height: max(550px, calc(100dvh - 170px)); }
@@ -195,21 +227,186 @@
   #page-teleprompter.reading iframe { height: 100%; }
   .proj-section-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-  #page-review { max-width: 780px; margin: 0 auto; }
+  #page-review { max-width: 880px; margin: 0 auto; }
   #page-review [hidden] { display: none !important; }
+  .review-hub-bar {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 16px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--card);
+  }
+  .review-subtabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  #page-review .review-subtab {
+    min-height: 38px; margin: 0; padding: 6px 14px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: #a5afbd; font-size: 14px; font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  }
+  #page-review .review-subtab:hover { color: var(--text); background: #1c2432; }
+  #page-review .review-subtab.active {
+    background: #1d2b44; border-color: #3a5683; color: var(--text);
+  }
+  .review-subcount {
+    font-size: 12px; padding: 1px 7px; border-radius: 999px; background: #141b26; color: #a5afbd;
+  }
+  .review-subtab.active .review-subcount { background: #29416a; color: #dbeafe; }
+  #page-review #review-hub-refresh {
+    min-height: 38px; margin: 0; padding: 6px 12px; font-size: 13px; color: var(--text);
+  }
+  .review-welcome {
+    min-height: 300px; display: grid; place-items: center; padding: 28px 20px;
+    border: 1px solid var(--border); border-radius: 16px; text-align: center;
+    background: radial-gradient(ellipse at 50% 21%, #1e2d47, transparent 66%), #11161e;
+  }
+  .review-film {
+    position: relative; display: grid; place-items: center; width: 118px; height: 78px;
+    margin: 0 auto 22px; border: 1px solid #51688a; border-radius: 10px; background: #151f2e;
+    box-shadow: 0 14px 34px #0a101b80;
+  }
+  .review-film::before, .review-film::after {
+    content: ""; position: absolute; inset-inline: 8px; height: 4px;
+    background: repeating-linear-gradient(90deg, #51688a 0 6px, transparent 6px 12px);
+  }
+  .review-film::before { top: 6px; }
+  .review-film::after { bottom: 6px; }
+  .review-play {
+    width: 0; height: 0; margin-left: 4px;
+    border-block: 9px solid transparent; border-left: 15px solid #97c6ff;
+  }
+  .review-doc-icon {
+    width: 72px; height: 84px; margin: 0 auto 20px; border: 1px solid #51688a; border-radius: 10px;
+    background: #151f2e; display: grid; align-content: center; gap: 9px; padding: 14px;
+    box-shadow: 0 14px 34px #0a101b80;
+  }
+  .review-doc-icon span { display: block; height: 4px; border-radius: 2px; background: #6b88b4; }
+  .review-doc-icon span:last-child { width: 65%; }
+  .review-welcome h2 { font-size: clamp(22px, 5vw, 28px); margin-bottom: 8px; }
+  #review-status, #doc-status { color: #a5afbd; font-size: 14px; line-height: 1.65; }
+  #page-review #review-retry, #page-review #doc-retry, #page-review #doc-open-prompter { margin: 18px 4px 0; }
+  .doc-welcome-actions { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
   #review-stage, #review-time { color: var(--blue); }
   #review-title { font-size: clamp(19px, 4vw, 26px); margin: 8px 0 14px; }
   #review-video { width: 100%; display: block; background: black; aspect-ratio: 16/9; border-radius: 9px; }
   #page-review .feedback { margin-top: 18px; }
   #page-review .feedback-top { display: flex; justify-content: space-between; align-items: center; }
-  #review-note, #review-versions { width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 10px; font-size: 16px; }
+  #review-note, #review-versions, #doc-select, #doc-note { width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 6px; color: var(--text); padding: 10px; font-size: 16px; }
   #page-review button { min-height: 44px; padding: 6px 13px; margin: 5px 0; border: 1px solid var(--border); border-radius: 6px; color: var(--blue); background: var(--card); cursor: pointer; }
+  #page-review button:disabled { opacity: .6; cursor: wait; }
   #review-notes .review-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
   #review-notes li > form { flex: 1; min-width: 0; }
   #review-notes textarea { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; }
   #review-notes .review-actions button { padding-inline: 8px; }
   #review-notes { list-style: none; padding: 0; }
   #review-notes li { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+  .doc-picker-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+  .doc-picker-row label { flex: 1; min-width: 220px; display: grid; gap: 6px; font-size: 13px; color: #a5afbd; }
+  .doc-head-card {
+    padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); margin-bottom: 14px;
+  }
+  .doc-meta-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: #a5afbd; }
+  .doc-kind-tag { padding: 2px 8px; border-radius: 999px; background: #1d2b44; color: #93c5fd; font-weight: 600; }
+  .doc-state-tag { padding: 2px 9px; border-radius: 999px; font-weight: 600; }
+  .doc-state-pending { background: #3b2d12; color: #fbbf24; }
+  .doc-state-submitted { background: #153447; color: #38bdf8; }
+  .doc-state-approved { background: #133524; color: #4ade80; }
+  .doc-dirty-tag { padding: 2px 8px; border-radius: 999px; background: #422006; color: #fdba74; font-weight: 600; }
+  #doc-title { font-size: clamp(18px, 4vw, 24px); margin: 0 0 6px; }
+  .doc-summary-box {
+    margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; background: #121822;
+  }
+  .doc-summary-box > summary {
+    padding: 8px 12px; font-size: 13px; color: #9fb0c8; cursor: pointer; user-select: none;
+  }
+  #doc-summary {
+    font-size: 13px; line-height: 1.7; color: #b8c2d1; margin: 0;
+    padding: 0 12px 10px; border-top: 1px solid var(--border); padding-top: 8px; white-space: pre-wrap;
+  }
+  #page-review #doc-prompter-btn {
+    background: #1e293b; border-color: #475569; color: #e2e8f0; font-weight: 500;
+  }
+  .doc-toolbar {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+  }
+  .doc-toolbar-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  #page-review .doc-tool-btn {
+    min-height: 36px; margin: 0; padding: 5px 11px; font-size: 13px; color: var(--text);
+  }
+  #page-review .doc-tool-btn.active { background: #1d2b44; border-color: #3a5683; color: #dbeafe; }
+  #doc-stats { font-size: 13px; color: #a5afbd; }
+  #doc-editor {
+    width: 100%; min-height: 440px; box-sizing: border-box; padding: 16px;
+    background: #0e131b; color: var(--text); border: 1px solid var(--border); border-radius: 10px;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px; line-height: 1.85; resize: vertical;
+  }
+  #doc-editor:focus { outline: none; border-color: var(--blue); }
+  #doc-diff {
+    border: 1px solid var(--border); border-radius: 10px; background: #0e131b; padding: 12px;
+    max-height: 520px; overflow: auto; font-size: 14px; line-height: 1.75; white-space: pre-wrap; word-break: break-word;
+  }
+  .doc-diff-line { padding: 2px 8px; border-radius: 4px; }
+  .doc-diff-add { background: rgba(34, 197, 94, 0.16); color: #bbf7d0; }
+  .doc-diff-del { background: rgba(239, 68, 68, 0.16); color: #fecaca; text-decoration: line-through; }
+  .doc-diff-same { color: #9aa5b5; }
+  .doc-submit-card {
+    margin-top: 14px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--card);
+    display: grid; gap: 10px;
+  }
+  .doc-submit-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #page-review #doc-submit-btn {
+    background: #1d4ed8; border-color: #2563eb; color: #fff; font-weight: 600; padding-inline: 18px;
+  }
+  #page-review #doc-approve-btn {
+    background: #15803d; border-color: #16a34a; color: #fff; font-weight: 600; padding-inline: 18px;
+  }
+  #doc-save-status { font-size: 13px; color: #a5afbd; margin: 0; }
+  #doc-save-status.ok { color: #4ade80; }
+  #doc-save-status.err { color: #f87171; }
+  .doc-history {
+    margin-top: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card);
+  }
+  .doc-history > summary { padding: 12px 15px; font-size: 14px; cursor: pointer; color: var(--text); }
+  .doc-history-list { list-style: none; padding: 0 14px 12px; margin: 0; display: grid; gap: 8px; }
+  .doc-history-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding-top: 10px; border-top: 1px solid var(--border); font-size: 13px; color: #b8c2d1;
+  }
+  #page-review .doc-history-item button { min-height: 34px; margin: 0; padding: 4px 10px; font-size: 12px; }
+
+  #page-suggestions { max-width: 920px; margin: 0 auto; }
+  .suggestions-head {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;
+    padding: clamp(18px, 4vw, 28px); margin-bottom: 22px; border: 1px solid var(--border);
+    border-radius: 14px; background: linear-gradient(115deg, #1b2638, var(--card) 75%);
+  }
+  .suggestions-head h2 { font-size: clamp(22px, 4vw, 28px); }
+  .suggestions-head p { color: #a5afbd; font-size: 13px; margin-top: 6px; line-height: 1.5; }
+  #suggestions-refresh {
+    min-height: 40px; padding: 0 13px; border: 1px solid #465269; border-radius: 8px;
+    background: var(--card); color: var(--text); cursor: pointer;
+  }
+  #suggestions-refresh:hover { border-color: var(--blue); }
+  #suggestions-refresh:disabled { opacity: .65; cursor: wait; }
+  .suggestions-section { margin: 0 0 24px; }
+  .suggestions-section h3 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin-bottom: 10px; }
+  .suggestions-list { display: grid; gap: 10px; }
+  .suggestion-card { padding: 15px 17px; overflow-wrap: anywhere; }
+  .suggestion-pending { border-left: 3px solid #a87825; }
+  .suggestion-meta {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px;
+    margin-bottom: 10px; color: #a5afbd; font-size: 12px;
+  }
+  .suggestion-meta strong { color: var(--text); }
+  .suggestion-proposal { font-size: 14px; line-height: 1.75; }
+  .suggestion-target, .suggestion-result {
+    margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--border);
+    font-size: 13px; line-height: 1.65; color: #a5afbd;
+  }
+  .suggestion-target strong, .suggestion-result strong { color: var(--text); }
+  .suggestion-month { border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
+  .suggestion-month > summary { padding: 12px 15px; font-size: 14px; cursor: pointer; }
+  .suggestion-month > summary span { margin-left: 8px; color: var(--dim); font-size: 12px; }
+  .suggestion-month > .suggestions-list { padding: 0 10px 10px; }
+  #suggestions-status { margin-bottom: 12px; color: var(--dim); font-size: 13px; }
+  #suggestions-status:empty { display: none; }
 </style>
 </head>
 <body>
@@ -224,20 +421,101 @@
 
 <div class="page-tabs" id="pageTabs" role="tablist">
   <button type="button" class="page-tab active" data-page="monitor" role="tab" aria-selected="true" onclick="switchPageTab('monitor')">📊 运营监控</button>
-  <button type="button" class="page-tab" data-page="quota" role="tab" aria-selected="false" onclick="switchPageTab('quota')">💳 额度与费用<span class="tab-badge" id="pageBadgeQuota">…</span></button>
+  <button type="button" class="page-tab" data-page="quota" role="tab" aria-selected="false" onclick="switchPageTab('quota')">💳 额度与费用<span class="tab-badge" id="pageBadgeQuota"></span></button>
   <button type="button" class="page-tab" data-page="projects" role="tab" aria-selected="false" onclick="switchPageTab('projects')">📂 活跃项目<span class="tab-badge" id="pageBadgeProjects">0</span></button>
   <button type="button" class="page-tab" data-page="ops" role="tab" aria-selected="false" onclick="switchPageTab('ops')">⚙️ 运维与任务<span class="tab-badge" id="pageBadgeOps">…</span></button>
-  <button type="button" class="page-tab" data-page="review" role="tab" aria-selected="false" onclick="switchPageTab('review')">🎬 审片</button>
+  <button type="button" class="page-tab" id="review-tab" data-page="review" role="tab" aria-controls="page-review" aria-selected="false" onclick="switchPageTab('review')">✅ 审核<span class="tab-badge" id="pageBadgeReview"></span></button>
   <button type="button" class="page-tab" id="prompter-tab" data-page="teleprompter" role="tab" aria-controls="page-teleprompter" aria-selected="false" onclick="switchPageTab('teleprompter')">📜 我的提词器</button>
+  <button type="button" class="page-tab" id="suggestions-tab" data-page="suggestions" role="tab" aria-controls="page-suggestions" aria-selected="false" onclick="switchPageTab('suggestions')">📮 意见箱</button>
 </div>
 
 <div class="page-panel hidden" id="page-teleprompter" role="tabpanel" aria-labelledby="prompter-tab">
   <iframe id="prompter-frame" title="我的提词器" allow="microphone 'self'; fullscreen 'self'"></iframe>
 </div>
-<div class="page-panel hidden" id="page-review">
-    <p id="review-status" role="status">正在打开私人审片页…</p>
+<div class="page-panel hidden" id="page-review" role="tabpanel" aria-labelledby="review-tab">
+  <div class="review-hub-bar">
+    <div class="review-subtabs" role="tablist" aria-label="审核分类">
+      <button type="button" class="review-subtab active" id="review-subtab-docs" role="tab" aria-selected="true" data-sub="docs">📝 文稿审核 <span class="review-subcount" id="review-docs-count">0</span></button>
+      <button type="button" class="review-subtab" id="review-subtab-videos" role="tab" aria-selected="false" data-sub="videos">🎬 审片 <span class="review-subcount" id="review-videos-count">0</span></button>
+    </div>
+    <button type="button" id="review-hub-refresh">🔄 刷新列表</button>
+  </div>
+
+  <section id="review-doc-panel">
+    <div class="review-welcome" id="doc-welcome">
+      <div>
+        <div class="review-doc-icon" aria-hidden="true"><span></span><span></span><span></span></div>
+        <h2 id="doc-welcome-title">文稿审核台</h2>
+        <p id="doc-status" role="status">正在检查待审文稿…</p>
+        <div class="doc-welcome-actions">
+          <button type="button" id="doc-retry" hidden>检查新文稿</button>
+          <button type="button" id="doc-open-prompter" hidden>📜 去我的提词器</button>
+        </div>
+      </div>
+    </div>
+    <section id="doc-desk" hidden>
+      <div class="doc-picker-row" id="doc-picker" hidden>
+        <label>切换审核项
+          <select id="doc-select"></select>
+        </label>
+      </div>
+      <div class="doc-head-card">
+        <div class="doc-meta-row">
+          <span class="doc-kind-tag" id="doc-kind">台本</span>
+          <span id="doc-stage"></span>
+          <span class="doc-state-tag doc-state-pending" id="doc-state-badge">待审核</span>
+          <span class="doc-dirty-tag" id="doc-dirty-badge" hidden>有未提交修改</span>
+          <span id="doc-updated"></span>
+        </div>
+        <h1 id="doc-title"></h1>
+        <details class="doc-summary-box" id="doc-summary-wrap" hidden>
+          <summary>📋 送审说明与备注（点此展开）</summary>
+          <p id="doc-summary"></p>
+        </details>
+      </div>
+
+      <div class="doc-toolbar">
+        <div class="doc-toolbar-group">
+          <button type="button" class="doc-tool-btn active" id="doc-mode-edit">编辑正文</button>
+          <button type="button" class="doc-tool-btn" id="doc-mode-diff">查看改动对比</button>
+          <button type="button" class="doc-tool-btn" id="doc-copy-btn">复制纯口播</button>
+          <button type="button" class="doc-tool-btn" id="doc-reset-btn">还原送审原稿</button>
+        </div>
+        <span id="doc-stats">0 字</span>
+      </div>
+
+      <textarea id="doc-editor" aria-label="审核文稿正文" spellcheck="false" placeholder="正在加载文稿内容…"></textarea>
+      <div id="doc-diff" hidden></div>
+
+      <form class="doc-submit-card" id="doc-submit-form">
+        <label class="visually-hidden" for="doc-note">修改说明或批注（选填）</label>
+        <input type="text" id="doc-note" maxlength="1000" placeholder="顺手留一句修改说明或批注（选填，例如：第4段改口语了 / 确认这版可拍）">
+        <div class="doc-submit-actions">
+          <button type="submit" id="doc-submit-btn" data-action="submit">💾 提交修改</button>
+          <button type="button" id="doc-approve-btn" data-action="approve">✅ 确认定稿</button>
+          <button type="button" id="doc-prompter-btn">📜 送进提词器</button>
+          <p id="doc-save-status" role="status"></p>
+        </div>
+      </form>
+
+      <details class="doc-history" id="doc-history-wrap" hidden>
+        <summary id="doc-history-summary">提交记录（0）</summary>
+        <ul class="doc-history-list" id="doc-history-list"></ul>
+      </details>
+    </section>
+  </section>
+
+  <section id="review-video-panel" hidden>
+    <div class="review-welcome" id="review-welcome">
+      <div>
+        <div class="review-film" aria-hidden="true"><span class="review-play"></span></div>
+        <h2 id="review-welcome-title">审片室</h2>
+        <p id="review-status" role="status">正在检查审片版本…</p>
+        <button type="button" id="review-retry" hidden>检查新版本</button>
+      </div>
+    </div>
     <section id="review-desk" hidden>
-      <label id="review-picker" hidden>切换版本 <select id="review-versions"></select></label>
+      <label id="review-picker" hidden>切换版本 <select id="review-versions" autocomplete="off"></select></label>
       <p class="stage" id="review-stage"></p>
       <h1 id="review-title"></h1>
       <div class="player"><video id="review-video" controls playsinline preload="metadata"></video></div>
@@ -252,7 +530,26 @@
         <ul id="review-notes"></ul>
       </section>
     </section>
-  </div>
+  </section>
+</div>
+<div class="page-panel hidden" id="page-suggestions" role="tabpanel" aria-labelledby="suggestions-tab">
+  <header class="suggestions-head">
+    <div>
+      <h2>虾厂意见箱</h2>
+      <p>查看全厂规则提案和审定结果</p>
+    </div>
+    <button type="button" id="suggestions-refresh">刷新意见箱</button>
+  </header>
+  <p id="suggestions-status" role="status"></p>
+  <section class="suggestions-section" id="suggestions-pending-section" aria-labelledby="suggestions-pending-heading" hidden>
+    <h3 id="suggestions-pending-heading">待审建议 <span class="tag tag-yellow" id="suggestions-pending-count"></span></h3>
+    <div class="suggestions-list" id="suggestions-pending"></div>
+  </section>
+  <section class="suggestions-section" id="suggestions-archive-section" aria-labelledby="suggestions-archive-heading" hidden>
+    <h3 id="suggestions-archive-heading">已审归档 <span class="tag tag-dim" id="suggestions-archive-count"></span></h3>
+    <div class="suggestions-list" id="suggestions-archives"></div>
+  </section>
+</div>
 <div class="page-panel" id="page-monitor">
 <div class="section">
   <div class="section-title">🦐 虾厂员工 <span id="agentStatusSummary" aria-live="polite" style="font-size:12px;color:var(--dim);font-weight:normal;margin-left:8px">正在读取</span></div>
@@ -296,7 +593,9 @@
 
 <div class="page-panel hidden" id="page-quota">
 <div class="section" id="quotaSection">
-  <div class="section-title">📦 模型供应商额度</div>
+  <div class="section-title quota-toolbar">📦 模型供应商额度<button type="button" id="quotaResetOrder" class="card-refresh-btn" hidden>恢复默认顺序</button></div>
+  <div id="quotaMoveStatus" class="card-refresh-hint" role="status"></div>
+  <div id="quotaListStatus" class="card-refresh-hint" role="status"></div>
   <div class="provider-grid" id="providerGrid"><div class="loading">正在获取...</div></div>
 </div>
 </div>
@@ -322,7 +621,7 @@
   <tr><td>📊 运营监控</td><td>每15秒</td><td>虾厂工作状态轮询（不消耗token）</td></tr>
   <tr><td>📊 运营监控</td><td>每30秒</td><td>系统健康（含 ZHITAI 外置盘）数据轮询</td></tr>
   <tr><td>📊 运营监控</td><td>每2分钟 / 失败15秒重试</td><td>邮箱监控状态轮询（保留上次正常显示）</td></tr>
-  <tr><td>💳 额度与费用</td><td>每5分钟 + 手动刷新</td><td>模型供应商额度与 Google BigQuery 账单（10分钟缓存；Antigravity 支持按钮零对话实时同步）</td></tr>
+  <tr><td>💳 额度与费用</td><td>每5分钟 + 手动刷新</td><td>逐卡更新，最多同时查询 3 张。单卡失败时保留旧数据并单独重试</td></tr>
   <tr><td>📂 活跃项目</td><td>每2分钟 + 手动扫盘</td><td>活跃项目 项目状态.md 只读扫盘（支持 ?refresh=1 即时重扫）</td></tr>
   <tr><td>⚙️ 运维与任务</td><td>每5分钟 / 每15秒</td><td>定时任务四层（5分钟）+ 系统任务进程（15秒）</td></tr>
   </tbody></table></div></div>
@@ -378,23 +677,13 @@ function fmt(n) {
   if (n >= 1000) return (n/1000).toFixed(1) + 'K';
   return String(n);
 }
-function countdown(ts) {
-  if (!ts) return '-';
-  const d = ts - Date.now();
-  if (d <= 0) return '已恢复';
-  const h = Math.floor(d/3600000), m = Math.floor((d%3600000)/60000);
-  if (h > 24) return Math.floor(h/24) + '天' + (h%24) + '小时后';
-  return h > 0 ? h+'时'+m+'分后' : m+'分钟后';
-}
-function timeProgress(ts, unit) {
-  if (!ts) return '';
-  const period = PERIOD_MS[unit];
-  if (!period) return '';
-  const d = ts - Date.now();
-  const remaining = Math.max(d, 0);
-  const elapsed = period - remaining;
-  const pct = Math.min(Math.max(elapsed / period * 100, 0), 100).toFixed(0);
-  return `，时间进度 ${pct}%`;
+function recoveryText(resetAt, now) {
+  if (!resetAt) return '待确认';
+  const minutes = Math.ceil((resetAt - now) / 60000);
+  if (minutes <= 0) return '已到重置时间';
+  const hours = Math.floor(minutes / 60);
+  if (hours >= 24) return Math.floor(hours / 24) + '天' + hours % 24 + '小时';
+  return hours ? hours + '小时' + minutes % 60 + '分' : minutes + '分钟';
 }
 
 // ===== Session 分类 =====
@@ -562,67 +851,46 @@ function renderQuotaRows(limits) {
       const tag = quotaTag(l.percentage, l.nextResetTime, l.unit);
       const label = l.label ? mEsc(l.label) : (l.unit === 3 ? '5小时窗口' : l.unit === 6 ? '周额度' : l.unit === 5 ? '日额度' : 'Token');
       const barWidth = Math.min(Math.max(Number(l.percentage) || 0, 0), 100);
-      rows += `<div class="quota-row">
-        <div class="main-col"><div class="label">${label}</div><div class="sub">${mEsc(l.percentage)}% 已用</div>
-          <div class="progress-bar"><div class="fill" style="width:${barWidth}%;background:${c}"></div></div>
-          <div class="countdown">${l.percentage===0&&!l.nextResetTime?'✅ 已恢复':`🔄 ${mEsc(l.percentage)}%已用${timeProgress(l.nextResetTime, l.unit)}，${(() => { const cd = countdown(l.nextResetTime); return cd === '已恢复' ? '已恢复' : cd + ' 恢复'; })()}`}</div>
-        </div>
-        <div style="text-align:right">${tag}</div>
+      const now = Date.now();
+      const resetAt = Number(l.nextResetTime) > 0 && Number.isFinite(Number(l.nextResetTime)) ? Number(l.nextResetTime) : null;
+      const period = PERIOD_MS[l.unit];
+      const elapsed = resetAt && period
+        ? Math.round(Math.min(1, Math.max(0, 1 - (resetAt - now) / period)) * 100)
+        : null;
+      const meter = (width, color) => `<span class="cycle-meter" aria-hidden="true"><i style="width:${width}%;background:${color}"></i></span>`;
+      rows += `<div class="quota-row quota-cycle">
+        <div class="cycle-heading"><strong>${label}</strong>${tag}</div>
+        <div class="cycle-metric"><span>额度已用</span>${meter(barWidth, c)}<b>${mEsc(l.percentage)}%</b></div>
+        <div class="cycle-metric"><span>周期已过</span>${elapsed === null ? '<span></span>' : meter(elapsed, 'var(--dim)')}<b>${elapsed === null ? '待确认' : elapsed + '%'}</b></div>
+        <div class="cycle-recovery" title="${resetAt ? mEsc(quotaTimestamp(resetAt)) : ''}"><span>距恢复</span><b>${recoveryText(resetAt, now)}</b></div>
       </div>`;
     }
   }
   return rows;
 }
 
-function renderQuotaCard(name, subtitle, limits, opts) {
-  const badgeHtml = (opts && typeof opts === 'object' && opts.badgeHtml) ? String(opts.badgeHtml) : '';
-  const footerHtml = (opts && typeof opts === 'object' && opts.footerHtml) ? String(opts.footerHtml) : '';
-  const actionHtml = (opts && typeof opts === 'object' && opts.actionHtml) ? String(opts.actionHtml) : '';
-  const cardAttrs = (opts && typeof opts === 'object' && opts.cardAttrs) ? (' ' + String(opts.cardAttrs)) : '';
-  const extraClass = (opts && typeof opts === 'object' && opts.extraClass) ? (' ' + mEsc(String(opts.extraClass).trim())) : '';
-  const columns = (opts && typeof opts === 'object' && Array.isArray(opts.columns)) ? opts.columns.map(renderQuotaRows).filter(Boolean) : [];
-  const bodyHtml = columns.length >= 2
-    ? `<div class="ag-cols">${columns.map(col => `<div class="ag-col">${col}</div>`).join('')}</div>`
-    : (columns.length === 1 ? columns[0] : renderQuotaRows(limits));
-  const headHtml = actionHtml
-    ? `<div class="card-head-row"><div class="provider-name">${mEsc(name)}</div>${actionHtml}</div>`
-    : `<div class="provider-name">${mEsc(name)}</div>`;
-  return (bodyHtml || footerHtml) ? `<div class="card${extraClass}"${cardAttrs}>${headHtml}<div class="provider-sub">${mEsc(subtitle)}${badgeHtml}</div>${bodyHtml}${footerHtml}</div>` : '';
+function renderQuotaCard(name, subtitle, limits, { badgeHtml = '', footerHtml = '', extraClass = '', columns = [] } = {}) {
+  const renderedColumns = columns.map(renderQuotaRows).filter(Boolean);
+  const bodyHtml = renderedColumns.length >= 2
+    ? `<div class="ag-cols">${renderedColumns.map(col => `<div class="ag-col">${col}</div>`).join('')}</div>`
+    : (renderedColumns[0] || renderQuotaRows(limits));
+  if (!bodyHtml && !footerHtml) return '';
+  return `<div class="card ${mEsc(extraClass)}"><div class="provider-name">${mEsc(name)}</div><div class="provider-sub">${mEsc(subtitle)}${badgeHtml}</div>${bodyHtml}${footerHtml}</div>`;
 }
 
-function renderNoQuota(name, subtitle, note, opts) {
-  const actionHtml = (opts && typeof opts === 'object' && opts.actionHtml) ? String(opts.actionHtml) : '';
-  const cardAttrs = (opts && typeof opts === 'object' && opts.cardAttrs) ? (' ' + String(opts.cardAttrs)) : '';
-  const footerHtml = (opts && typeof opts === 'object' && opts.footerHtml) ? String(opts.footerHtml) : '';
-  const extraClass = (opts && typeof opts === 'object' && opts.extraClass) ? (' ' + mEsc(String(opts.extraClass).trim())) : '';
-  const headHtml = actionHtml
-    ? `<div class="card-head-row"><div class="provider-name">${mEsc(name)}</div>${actionHtml}</div>`
-    : `<div class="provider-name">${mEsc(name)}</div>`;
-  return `<div class="card${extraClass}"${cardAttrs}>${headHtml}<div class="provider-sub">${mEsc(subtitle)}</div><div class="no-quota">${mEsc(note)}</div>${footerHtml}</div>`;
+function renderNoQuota(name, subtitle, note, { extraClass = '' } = {}) {
+  return `<div class="card ${mEsc(extraClass)}"><div class="provider-name">${mEsc(name)}</div><div class="provider-sub">${mEsc(subtitle)}</div><div class="no-quota">${mEsc(note)}</div></div>`;
 }
 
-let _antigravityProvider = { id: 'antigravity', label: 'Antigravity（Google AI 订阅）', baseUrl: 'https://antigravity.google', quotaType: 'antigravity_quota' };
-let _antigravityUpdatedAt = null;
-let _antigravityRefreshing = false;
-
-function renderAntigravityCard(p, j, feedback) {
+function renderAntigravityCard(p, j) {
   const label = (p && p.label) || 'Antigravity（Google AI 订阅）';
   const host = (p && p.baseUrl && (p.baseUrl.split('//')[1] || '').split('/')[0]) || 'antigravity.google';
-  const actionHtml = '<button type="button" class="card-refresh-btn" id="btnRefreshAntigravity" onclick="refreshAntigravityQuota()" title="打开官方 agy，等待新额度快照（最多 15 秒，无需对话）">🔄 刷新</button>';
-  const cardAttrs = 'data-provider-card="antigravity"';
   const extraClass = 'card-wide';
-  const feedbackHtml = (feedback && feedback.text)
-    ? `<div class="card-refresh-hint" style="color:${mEsc(feedback.color || 'var(--dim)')}">${mEsc(feedback.text)}</div>`
-    : '';
-
-  if (!j || j.error) {
-    return renderNoQuota(label, host, '获取失败: ' + ((j && j.error) || '返回为空'), { actionHtml, cardAttrs, extraClass, footerHtml: feedbackHtml });
-  }
   if (j.available === false) {
-    return renderNoQuota(label, 'Google AI 订阅 · 本地快照', j.hint || '暂无快照 · 在终端打开一次 agy 自动同步', { actionHtml, cardAttrs, extraClass, footerHtml: feedbackHtml });
+    return renderNoQuota(label, 'Google AI 订阅 · 本地快照', j.hint || '暂无额度快照', { extraClass });
   }
   if (j.available !== true) {
-    return renderNoQuota(label, host, 'API返回异常', { actionHtml, cardAttrs, extraClass, footerHtml: feedbackHtml });
+    return renderNoQuota(label, host, 'API返回异常', { extraClass });
   }
 
   const sub = 'Google AI 订阅' + (j.planTier ? ' · ' + j.planTier : '');
@@ -648,8 +916,8 @@ function renderAntigravityCard(p, j, feedback) {
     ? [non3pBuckets.map(toLimit), tpBuckets.map(toLimit)]
     : [];
   const limits = columns.length ? [] : validBuckets.map(toLimit);
-  const ageSec = Number.isFinite(j.ageSec) ? Math.max(0, j.ageSec)
-    : (Number.isFinite(j.updatedAt) ? Math.max(0, Math.floor((Date.now() - j.updatedAt) / 1000)) : null);
+  const ageSec = Number.isFinite(j.updatedAt) ? Math.max(0, Math.floor((Date.now() - j.updatedAt) / 1000))
+    : (Number.isFinite(j.ageSec) ? Math.max(0, j.ageSec) : null);
   let badgeHtml = '';
   if (ageSec != null) {
     if (ageSec < 60) {
@@ -659,7 +927,7 @@ function renderAntigravityCard(p, j, feedback) {
     } else if (ageSec < 86400) {
       badgeHtml = ' <span class="tag tag-yellow">快照 · ' + Math.floor(ageSec / 3600) + '小时前</span>';
     } else {
-      badgeHtml = ' <span class="tag tag-yellow" title="在终端运行一次 agy 即可自动刷新快照">快照 · ' + Math.floor(ageSec / 86400) + '天前（开 agy 刷新）</span>';
+      badgeHtml = ' <span class="tag tag-yellow">快照 · ' + Math.floor(ageSec / 86400) + '天前</span>';
     }
   }
   if (hasDisabled) {
@@ -672,72 +940,11 @@ function renderAntigravityCard(p, j, feedback) {
       creditsHtml += '<div class="quota-row"><div><div class="label">' + mEsc(cr.label || 'AI Credits') + '</div></div><div class="value" style="color:var(--blue)">' + mEsc(amtText) + '</div></div>';
     }
   }
-  const footerHtml = (creditsHtml ? `<div class="ag-footer-credits">${creditsHtml}</div>` : '') + feedbackHtml;
+  const footerHtml = (creditsHtml ? `<div class="ag-footer-credits">${creditsHtml}</div>` : '');
   if (!limits.length && !columns.length && !footerHtml) {
-    return renderNoQuota(label, sub, '快照无有效配额数据', { actionHtml, cardAttrs, extraClass, footerHtml: feedbackHtml });
+    return renderNoQuota(label, sub, '快照无有效配额数据', { extraClass });
   }
-  return renderQuotaCard(label, sub, limits, { badgeHtml, footerHtml, actionHtml, cardAttrs, extraClass, columns });
-}
-
-async function refreshAntigravityQuota() {
-  if (_antigravityRefreshing) return;
-  _antigravityRefreshing = true;
-  const btn = document.getElementById('btnRefreshAntigravity');
-  if (btn) {
-    btn.disabled = true;
-    btn.textContent = '同步中...';
-  }
-  try {
-    const r = await fetch('/quota/antigravity/refresh', { method: 'POST', cache: 'no-store' });
-    if (r.redirected || /\/login(\?|$)/.test(r.url)) throw new Error('登录已过期，请刷新页面重新登录');
-    if (!r.ok || !(r.headers.get('content-type') || '').includes('json')) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    let feedback;
-    if (j && j.error) {
-      feedback = { text: '刷新失败: ' + j.error, color: 'var(--red)' };
-    } else if (j && j.refreshError) {
-      if (Number.isFinite(j.updatedAt)) _antigravityUpdatedAt = j.updatedAt;
-      feedback = { text: j.refreshError, color: 'var(--yellow)' };
-    } else if (j && j.throttled) {
-      if (Number.isFinite(j.updatedAt)) _antigravityUpdatedAt = j.updatedAt;
-      feedback = { text: '刚同步过（' + (j.cooldownRemainingSec || 15) + '秒冷却），已显示最新快照', color: 'var(--dim)' };
-    } else if (j && j.snapshotUpdated === false) {
-      if (Number.isFinite(j.updatedAt)) _antigravityUpdatedAt = j.updatedAt;
-      feedback = { text: '未收到新的额度快照', color: 'var(--yellow)' };
-    } else if (j && j.available === true && j.snapshotUpdated === true) {
-      _antigravityUpdatedAt = Number.isFinite(j.updatedAt) ? j.updatedAt : null;
-      feedback = { text: '✅ 已实时同步最新余量', color: 'var(--green)' };
-    } else if (j && j.available === false) {
-      _antigravityUpdatedAt = null;
-      feedback = { text: '同步完成但暂无可用配额数据', color: 'var(--dim)' };
-    } else {
-      feedback = { text: '快照返回格式异常', color: 'var(--yellow)' };
-    }
-    const cardEl = document.querySelector('[data-provider-card="antigravity"]');
-    if (cardEl) {
-      cardEl.outerHTML = renderAntigravityCard(_antigravityProvider, j, feedback);
-      updateQuotaPageBadge();
-    }
-  } catch (e) {
-    const cardEl = document.querySelector('[data-provider-card="antigravity"]');
-    if (cardEl) {
-      let hintEl = cardEl.querySelector('.card-refresh-hint');
-      if (!hintEl) {
-        hintEl = document.createElement('div');
-        hintEl.className = 'card-refresh-hint';
-        cardEl.appendChild(hintEl);
-      }
-      hintEl.style.color = 'var(--red)';
-      hintEl.textContent = '刷新失败: ' + (e && e.message ? e.message : '网络异常');
-    }
-    const curBtn = document.getElementById('btnRefreshAntigravity');
-    if (curBtn) {
-      curBtn.disabled = false;
-      curBtn.textContent = '🔄 刷新';
-    }
-  } finally {
-    _antigravityRefreshing = false;
-  }
+  return renderQuotaCard(label, sub, limits, { badgeHtml, footerHtml, extraClass, columns });
 }
 
 function updateQuotaPageBadge(totalProviders) {
@@ -756,360 +963,605 @@ function updateQuotaPageBadge(totalProviders) {
   }
 }
 
-let _quotaRetryTimer = null;  // P0(2026-10-22): 额度板块失败后的30秒快速重试定时器
-function scheduleQuotaRetry() {
-  // Y1(2026-10-28 R1审): 统一重试入口——单provider rejected/返回error也要触发，不限于整体catch
-  if (!_quotaRetryTimer) {
-    _quotaRetryTimer = setTimeout(() => { _quotaRetryTimer = null; fetchProviderQuotas(); }, 30000);
-  }
-}
-async function fetchProviderQuotas() {
-  const cards = [];
-  let providerCount = null;
-  try {
-    // 动态获取 provider 列表
-    const pr = await fetch('/providers');
-    // P0(2026-10-22): 隧道抖动(cloudflared 502 HTML)/登录过期(302→/login HTML)时 r.json() 抛
-    // "Unexpected token '<'"——先验响应再解析，给人话错误
-    if (pr.redirected || /\/login(\?|$)/.test(pr.url)) throw new Error('登录已过期，请刷新页面重新登录');
-    if (!pr.ok || !(pr.headers.get('content-type')||'').includes('json')) throw new Error('网络抖动(HTTP ' + pr.status + ')，稍后自动重试');
-    const providers = await pr.json();
-    if (providers.error) throw new Error(providers.error);
-    providerCount = Array.isArray(providers) ? providers.length : null;
-    // 并发请求每个 provider 的额度
-    const results = await Promise.allSettled(
-      providers.map(async p => {
-        const r = await fetch('/quota/' + p.id);
-        if (r.redirected || /\/login(\?|$)/.test(r.url)) throw new Error('登录已过期');
-        if (!r.ok || !(r.headers.get('content-type')||'').includes('json')) throw new Error('HTTP ' + r.status);
-        return { provider: p, data: await r.json() };
-      })
-    );
-    let quotaAnyFailed = false;
-    const cloudTierIds = new Set(['google_billing', 'tencent_billing']);
-    const hasBothCloud = providers.filter(x => cloudTierIds.has(x.id)).length === 2;
-    const bottomTierIds = new Set(['google_billing', 'runpod', 'tikhub', 'deepseek']);
-    const useQuarterRow = !hasBothCloud && providers.filter(x => bottomTierIds.has(x.id)).length === 4;
-    const layoutClassFor = p => {
-      if (hasBothCloud && cloudTierIds.has(p.id)) return 'card-half';
-      if (useQuarterRow && bottomTierIds.has(p.id)) return 'card-quarter';
-      return '';
-    };
-    for (let i = 0; i < results.length; i++) {
-      const res = results[i];
-      const p = providers[i];
-      const qCls = layoutClassFor(p);
-      const clsAttr = qCls ? (' ' + qCls) : '';
-      if (res.status !== 'fulfilled') {
-        quotaAnyFailed = true;
-        cards.push(renderNoQuota(p.label, p.baseUrl.split('//')[1]?.split('/')[0] || '', '请求失败(' + ((res.reason && res.reason.message) || '网络抖动') + ')', { extraClass: qCls }));
-        continue;
+function renderProviderQuota(p, j, qCls) {
+  const clsAttr = qCls ? ' ' + qCls : '';
+  const host = (p.baseUrl.split('//')[1] || '').split('/')[0] || '';
+  if (p.quotaType === 'zhipu_quota') {
+    if (j.code === 200) {
+      return renderQuotaCard(p.label, host + ' · ' + (j.data.level||'').toUpperCase() + ' 档', j.data.limits);
+    } else {
+      return renderNoQuota(p.label, host, '返回格式异常');
+    }
+  } else if (p.quotaType === 'deepseek_balance') {
+    if (j.is_available !== undefined) {
+      const info = j.balance_infos && j.balance_infos[0];
+      if (info) {
+        const total = parseFloat(info.total_balance || 0).toFixed(2);
+        const availTag = j.is_available ? '<span class="tag tag-green">可用</span>' : '<span class="tag tag-red">不可用</span>';
+        return '<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费</div>' +
+          '<div class="quota-row"><div><div class="label">余额（' + mEsc(info.currency || 'CNY') + '）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(total) + '</div></div>' +
+          '<div class="quota-row" style="border:none"><div></div>' + availTag + '</div></div>';
+      } else {
+        return renderNoQuota(p.label, host, '无余额信息', { extraClass: qCls });
       }
-      const j = res.value.data;
-      if (j && j.error) quotaAnyFailed = true;  // Y1: fulfilled但返回error也触发重试
-      const host = (p.baseUrl.split('//')[1] || '').split('/')[0] || '';
-      if (p.quotaType === 'zhipu_quota') {
-        if (j.code === 200) {
-          cards.push(renderQuotaCard(p.label, host + ' · ' + (j.data.level||'').toUpperCase() + ' 档', j.data.limits));
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '代理错误: '+j.error));
-        } else {
-          cards.push(renderNoQuota(p.label, host, '返回格式异常'));
-        }
-      } else if (p.quotaType === 'deepseek_balance') {
-        if (j.is_available !== undefined) {
-          const info = j.balance_infos && j.balance_infos[0];
-          if (info) {
-            const total = parseFloat(info.total_balance || 0).toFixed(2);
-            const availTag = j.is_available ? '<span class="tag tag-green">可用</span>' : '<span class="tag tag-red">不可用</span>';
-            cards.push('<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费</div>' +
-              '<div class="quota-row"><div><div class="label">余额（' + mEsc(info.currency || 'CNY') + '）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(total) + '</div></div>' +
-              '<div class="quota-row" style="border:none"><div></div>' + availTag + '</div></div>');
-          } else {
-            cards.push(renderNoQuota(p.label, host, '无余额信息', { extraClass: qCls }));
-          }
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error, { extraClass: qCls }));
-        } else {
-          cards.push(renderNoQuota(p.label, host, '返回格式异常', { extraClass: qCls }));
-        }
-      } else if (p.quotaType === 'kimi_balance') {
-        if (j.code === 0 && j.data) {
-          const avail = parseFloat(j.data.available_balance || 0).toFixed(2);
-          const cash = parseFloat(j.data.cash_balance || 0).toFixed(2);
-          const voucher = parseFloat(j.data.voucher_balance || 0).toFixed(2);
-          const availTag = parseFloat(avail) > 0 ? '<span class="tag tag-green">可用</span>' : '<span class="tag tag-red">欠费</span>';
-          cards.push('<div class="card"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费</div>' +
-            '<div class="quota-row"><div><div class="label">可用余额（CNY）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(avail) + '</div></div>' +
-            '<div class="quota-row"><div><div class="label">现金余额</div></div><div class="value">¥' + mEsc(cash) + '</div></div>' +
-            '<div class="quota-row" style="border:none"><div><div class="label">代金券余额</div></div><div class="value">¥' + mEsc(voucher) + '</div></div>' +
-            '<div class="quota-row" style="border:none"><div></div>' + availTag + '</div></div>');
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常'));
-        }
-      } else if (p.quotaType === 'kimi_coding_plan') {
-        if (j.usage) {
-          const usage = j.usage;
-          const limits = [];
-          
-          // 5小时窗口（如果有）
-          if (j.limits && j.limits[0]) {
-            const lim = j.limits[0];
-            const d = lim.detail || {};
-            const l = parseInt(d.limit || 0);
-            const u = parseInt(d.used || 0);
-            const fpct = l > 0 ? Math.round(u / l * 100) : 0;
-            limits.push({
-              type: 'TOKENS_LIMIT',
-              unit: 3,
-              percentage: fpct,
-              nextResetTime: d.resetTime ? new Date(d.resetTime).getTime() : null
-            });
-          }
-          
-          // 周额度
-          const limit = parseInt(usage.limit || 0);
-          const used = parseInt(usage.used || 0);
-          const pct = limit > 0 ? Math.round(used / limit * 100) : 0;
-          limits.push({
-            type: 'TOKENS_LIMIT',
-            unit: 6,
-            percentage: pct,
-            nextResetTime: usage.resetTime ? new Date(usage.resetTime).getTime() : null
-          });
-          
-          cards.push(renderQuotaCard(p.label, host + ' · Coding Plan', limits));
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常'));
-        }
-      } else if (p.quotaType === 'gcp_billing') {
-        const dsLabel = 'BigQuery 账单 · ' + (j.invoiceMonth ? (j.invoiceMonth + ' · ') : '') + (j.dataset || 'billing_export');
-        if (j.error) {
-          cards.push(renderNoQuota(p.label, dsLabel, '获取失败: ' + j.error, { extraClass: qCls }));
-        } else if (j.available === false) {
-          cards.push('<div class="card' + clsAttr + '" data-provider-card="google_billing">' +
-            '<div class="provider-name">' + mEsc(p.label) + '</div>' +
-            '<div class="provider-sub">' + mEsc(dsLabel) + '</div>' +
-            '<div class="quota-row"><div><div class="label">状态</div></div><div><span class="tag tag-blue">待首次出账</span></div></div>' +
-            '<div class="quota-row" style="border:none;padding:2px 0"><div style="font-size:11px;color:var(--dim)">' + mEsc(j.hint || '已连通 · 首份账单生成中（2~24h）') + '</div></div></div>');
-        } else if (j.available === true) {
-          const cur = String(j.currency || 'USD').toUpperCase();
-          const sym = (cur === 'JPY' || cur === 'CNY') ? '¥' : '$';
-          const apiGross = Number(j.apiGross != null ? j.apiGross : j.monthGross);
-          const apiCredits = Number(j.apiCredits != null ? j.apiCredits : (j.monthCredits != null ? j.monthCredits : 0));
-          const apiNet = Number(j.apiNet != null ? j.apiNet : j.monthNet);
-          const todayApi = Number(j.todayApiGross != null ? j.todayApiGross : (j.todayGross != null ? j.todayGross : 0));
-          const billAdjustment = Number(j.billAdjustment != null ? j.billAdjustment : 0);
-          const billTax = Number(j.billTax != null ? j.billTax : 0);
-          const promoCredits = (j.apiPromoCredits != null) ? Number(j.apiPromoCredits) : null;
-          const discountCredits = (j.apiDiscountCredits != null) ? Number(j.apiDiscountCredits) : null;
-          if (!isFinite(apiGross) || !isFinite(apiNet) || !isFinite(billAdjustment) || !isFinite(billTax)) {
-            cards.push(renderNoQuota(p.label, dsLabel, '账单数值异常', { extraClass: qCls }));
-          } else {
-            const cleanZero = v => Math.abs(v) < 0.005 ? 0 : v;
-            const fmtAmt = v => {
-              const n = cleanZero(v);
-              return (n < 0 ? '-' : '') + sym + Math.abs(n).toFixed(2);
-            };
-            const grossClean = cleanZero(apiGross);
-            const netClean = cleanZero(apiNet);
-            const creditsVal = (isFinite(apiCredits) && cleanZero(apiCredits) > 0) ? cleanZero(apiCredits) : 0;
-            const creditsText = creditsVal > 0 ? ('-' + sym + creditsVal.toFixed(2)) : (sym + '0.00');
-            let creditDetailHtml = '';
-            if (promoCredits != null && discountCredits != null && isFinite(promoCredits) && isFinite(discountCredits)) {
-              const parts = [];
-              if (cleanZero(promoCredits) > 0) parts.push('促销赠金 ' + fmtAmt(promoCredits));
-              if (cleanZero(discountCredits) > 0) parts.push('折扣 ' + fmtAmt(discountCredits));
-              if (parts.length) {
-                creditDetailHtml = '<div class="gcp-sub">' + mEsc(parts.join(' + ')) + '</div>';
-              }
-            }
-            const todaySubHtml = (isFinite(todayApi) && cleanZero(todayApi) > 0)
-              ? '<div class="sub">今日 ' + mEsc(fmtAmt(todayApi)) + '</div>'
-              : '';
-            const tagHtml = (grossClean > 0 && netClean <= 0 && creditsVal > 0)
-              ? '<span class="tag tag-green">赠金与折扣全额抵扣</span>'
-              : (netClean > 0
-                ? '<span class="tag tag-blue">本月有 API 净费用</span>'
-                : '<span class="tag tag-dim">本月暂无 API 用量</span>');
-            cards.push('<div class="card' + clsAttr + '" data-provider-card="google_billing">' +
-              '<div class="provider-name">' + mEsc(p.label) + '</div>' +
-              '<div class="provider-sub">' + mEsc(dsLabel) + '</div>' +
-              '<div class="quota-row"><div><div class="label">Gemini API 使用费（' + mEsc(cur) + '）</div>' + todaySubHtml + '</div><div class="value" style="color:var(--green)">' + mEsc(fmtAmt(apiGross)) + '</div></div>' +
-              '<div class="gcp-breakdown">' +
-                '<div class="gcp-line"><span class="gcp-k">赠金与折扣抵扣</span><span class="gcp-v' + (creditsVal > 0 ? ' gcp-v-green' : '') + '">' + mEsc(creditsText) + '</span></div>' +
-                creditDetailHtml +
-                '<div class="gcp-line"><span class="gcp-k">API 净费用</span><span class="gcp-v' + (netClean <= 0 ? ' gcp-v-green' : '') + '">' + mEsc(fmtAmt(apiNet)) + '</span></div>' +
-                '<div class="gcp-sep"></div>' +
-                '<div class="gcp-line"><span class="gcp-k">账单调整（非 API）</span><span class="gcp-v">' + mEsc(fmtAmt(billAdjustment)) + '</span></div>' +
-                '<div class="gcp-line"><span class="gcp-k">税费</span><span class="gcp-v">' + mEsc(fmtAmt(billTax)) + '</span></div>' +
-              '</div>' +
-              '<div class="quota-row gcp-foot"><div class="gcp-note">非 API 项单列 · 付款状态以真实凭证为准</div>' + tagHtml + '</div></div>');
-          }
-        } else {
-          cards.push(renderNoQuota(p.label, dsLabel, 'API返回异常', { extraClass: qCls }));
-        }
-      } else if (p.quotaType === 'tencent_billing') {
-        const subLabel = '费用中心 · ' + ((j && j.month) ? j.month : '本月账单');
-        if (j.error) {
-          cards.push(renderNoQuota(p.label, subLabel, '获取失败: ' + j.error, { extraClass: qCls }));
-        } else if (j.available === true) {
-          const hasBal = j.balanceAvailable === true && typeof j.balanceCny === 'number' && isFinite(j.balanceCny);
-          const monthCost = Number(j.monthCost);
-          const monthReal = Number(j.monthRealBill);
-          const oweCny = Number(j.oweCny || 0);
-          const prodList = Array.isArray(j.products) ? j.products : [];
-          const prodStr = prodList.filter(x => x && x.name && isFinite(Number(x.cost)) && Number(x.cost) > 0)
-            .slice(0, 2)
-            .map(x => String(x.name) + ' ¥' + Number(x.cost).toFixed(2))
-            .join(' · ');
-          if (hasBal) {
-            const balVal = Number(j.balanceCny);
-            const valColor = oweCny > 0 ? 'var(--red)' : (balVal <= 0 ? 'var(--yellow)' : 'var(--green)');
-            const billLine = '本月实付 ¥' + (isFinite(monthReal) ? monthReal.toFixed(2) : '0.00') + ' · 本月成本 ¥' + (isFinite(monthCost) ? monthCost.toFixed(2) : '0.00');
-            const detailLine = prodStr ? (billLine + '（' + prodStr + '）') : billLine;
-            const balTag = oweCny > 0
-              ? '<span class="tag tag-red">已欠费 ¥' + mEsc(oweCny.toFixed(2)) + '</span>'
-              : '<span class="tag tag-green">余额实时</span>';
-            cards.push('<div class="card' + clsAttr + '" data-provider-card="tencent_billing">' +
-              '<div class="provider-name">' + mEsc(p.label) + '</div>' +
-              '<div class="provider-sub">' + mEsc(subLabel) + '</div>' +
-              '<div class="quota-row"><div><div class="label">账户余额（CNY）</div></div><div class="value" style="color:' + valColor + '">¥' + mEsc(balVal.toFixed(2)) + '</div></div>' +
-              '<div class="quota-row" style="padding:2px 0"><div style="font-size:10px;color:var(--dim)">' + mEsc(detailLine) + '</div></div>' +
-              '<div class="quota-row" style="border:none"><div></div>' + balTag + '</div></div>');
-          } else {
-            const costVal = isFinite(monthCost) ? monthCost : 0;
-            const realStr = '本月实付 ¥' + (isFinite(monthReal) ? monthReal.toFixed(2) : '0.00');
-            const detailLine = prodStr ? (realStr + ' · ' + prodStr) : realStr;
-            const costTag = (isFinite(monthReal) && monthReal > 0)
-              ? '<span class="tag tag-blue">本月有实付</span>'
-              : '<span class="tag tag-green">纯只读账单</span>';
-            cards.push('<div class="card' + clsAttr + '" data-provider-card="tencent_billing">' +
-              '<div class="provider-name">' + mEsc(p.label) + '</div>' +
-              '<div class="provider-sub">' + mEsc(subLabel) + '</div>' +
-              '<div class="quota-row"><div><div class="label">本月成本（CNY）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(costVal.toFixed(2)) + '</div></div>' +
-              '<div class="quota-row" style="padding:2px 0"><div style="font-size:10px;color:var(--dim)">' + mEsc(detailLine) + '</div></div>' +
-              '<div class="quota-row" style="border:none"><div></div>' + costTag + '</div></div>');
-          }
-        } else {
-          cards.push(renderNoQuota(p.label, subLabel, 'API返回异常', { extraClass: qCls }));
-        }
-      } else if (p.quotaType === 'runpod_gpu') {
-        if (j.balance !== undefined) {
-          const bal = parseFloat(j.balance).toFixed(2);
-          const podRows = j.pods || [];
-          // R1(2026-10-28 R1审): 底部标签按RUNNING运行数判定，不再拿列表长度当运行数；服务端给全量计数，旧缓存无此字段时前端兜底；计数parseInt防非数字串入innerHTML
-          const runningN = (j.runningCount != null) ? (parseInt(j.runningCount, 10) || 0) : podRows.filter(pd => pd.status === 'RUNNING').length;
-          const totalN = (j.podCount != null) ? (parseInt(j.podCount, 10) || 0) : podRows.length;
-          let podHtml = '';
-          podRows.forEach(pd => {
-            // R1: 每行始终展示真实status（EXITED/ERROR也会返回cost，不能只显时薪）；R2(2026-10-28 R1审): pod名/GPU/状态均为用户可控字符串，入DOM前统一mEsc转义
-            const st = String(pd.status || 'UNKNOWN');
-            const right = (pd.costPerHr != null) ? mEsc(st) + ' · $' + parseFloat(pd.costPerHr).toFixed(2) + '/时' : mEsc(st);
-            podHtml += '<div class="quota-row"><div><div class="label">' + mEsc(pd.name || 'pod') + (pd.gpu ? ' · ' + mEsc(pd.gpu) : '') + '</div></div><div class="value">' + right + '</div></div>';
-          });
-          if (totalN > podRows.length) podHtml += '<div class="quota-row"><div><div class="label">…共 ' + totalN + ' 个</div></div><div></div></div>';
-          const podTag = runningN > 0 ? '<span class="tag tag-green">GPU 运行中 ×' + runningN + '</span>'
-            : (totalN > 0 ? '<span class="tag" style="background:rgba(210,153,34,0.18);color:#d29922">GPU 已停 ×' + totalN + '</span>'
-            : '<span class="tag tag-green">GPU 未开机</span>');
-          cards.push('<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费（云GPU）</div>' +
-            '<div class="quota-row"><div><div class="label">余额（USD）</div></div><div class="value" style="color:var(--green)">$' + bal + '</div></div>' +
-            podHtml +
-            '<div class="quota-row" style="border:none"><div></div>' + podTag + '</div></div>');
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error, { extraClass: qCls }));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls }));
-        }
-      } else if (p.quotaType === 'tikhub_balance') {
-        if (j.balance !== undefined) {
-          const bal = parseFloat(j.balance);
-          const fc = parseFloat(j.freeCredit || 0);
-          if (!isFinite(bal)) {  // 非法值fail-closed，不伪装0
-            cards.push(renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls }));
-          } else {
-            const acctTag = j.active === false ? '<span class="tag tag-red">账号异常</span>' : '<span class="tag tag-green">账号正常</span>';
-            let rows = '<div class="quota-row"><div><div class="label">余额（USD）</div></div><div class="value" style="color:var(--green)">$' + bal.toFixed(2) + '</div></div>';
-            if (isFinite(fc) && fc > 0) {
-              rows += '<div class="quota-row"><div><div class="label">免费额度（USD）</div></div><div class="value">$' + fc.toFixed(2) + '</div></div>';
-            }
-            cards.push('<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费（社媒API）</div>' +
-              rows +
-              '<div class="quota-row" style="border:none"><div></div>' + acctTag + '</div></div>');
-          }
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error, { extraClass: qCls }));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls }));
-        }
-      } else if (p.quotaType === 'neurospark_usage') {
-        if (j.totalSpend !== undefined) {
-          const ts = parseFloat(j.totalSpend), td = parseFloat(j.todaySpend);
-          const tc = parseInt(j.totalCalls, 10) || 0, dc = parseInt(j.todayCalls, 10) || 0;
-          if (!isFinite(ts)) {
-            cards.push(renderNoQuota(p.label, host, 'API返回异常'));
-          } else {
-            // 1123迭代③（好好设计）：主数值只留短数（累计$X），辅信息降级小字行——层级清晰不拥挤
-            let rows = '<div class="quota-row"><div><div class="label">累计消费（USD）</div></div><div class="value" style="color:var(--green)">$' + ts.toFixed(4) + '</div></div>' +
-              '<div class="quota-row" style="border:none;padding:1px 0"><div></div><div style="font-size:10px;color:var(--dim)">今日 $' + (isFinite(td) ? td.toFixed(4) : '0.0000') + ' · 共' + tc + '次调用 · 后付费</div></div>';
-            cards.push('<div class="card"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 余额见控制台</div>' +
-              rows + '</div>');
-          }
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常'));
-        }
-      } else if (p.quotaType === 'codex_usage') {
-        if (j.primaryWindow && j.primaryWindow.usedPercent != null) {
-          const planName = {'prolite':'Pro Lite','pro':'Pro','plus':'Plus','free':'Free'}[j.plan] || (j.plan || '').toUpperCase();
-          const restrictedTag = j.allowed === false ? ' <span class="tag tag-red">额度受限</span>' : '';
-          const toLimit = (w) => {
-            const v = w.usedPercent;
-            if (typeof v !== 'number' || !isFinite(v) || v < 0) return null;  // R2(1110): 非法值fail-closed，不伪装0%
-            return {
-              type: 'TOKENS_LIMIT',
-              unit: w.limitWindowSeconds === 604800 ? 6 : (w.limitWindowSeconds === 18000 ? 3 : 0),
-              percentage: v,
-              nextResetTime: w.resetAt ? w.resetAt * 1000 : null
-            };
-          };
-          const pLimit = toLimit(j.primaryWindow);
-          if (pLimit == null) {
-            cards.push(renderNoQuota(p.label, host, '数据异常（usedPercent非法）'));  // R2: 非法值显示数据异常，不得显示0%
-          } else {
-            const limits = [pLimit];
-            const sLimit = j.secondaryWindow ? toLimit(j.secondaryWindow) : null;
-            if (sLimit != null) limits.push(sLimit);
-            cards.push(renderQuotaCard(p.label, 'ChatGPT 订阅 · ' + planName, limits, { badgeHtml: restrictedTag }));
-          }
-        } else if (j.error) {
-          cards.push(renderNoQuota(p.label, host, '获取失败: ' + j.error));
-        } else {
-          cards.push(renderNoQuota(p.label, host, 'API返回异常'));
-        }
-      } else if (p.quotaType === 'antigravity_quota') {
-        _antigravityProvider = p;
-        if (j && j.available === true && Number.isFinite(j.updatedAt)) {
-          _antigravityUpdatedAt = j.updatedAt;
-        } else if (j && j.available === false) {
-          _antigravityUpdatedAt = null;
-        }
-        cards.push(renderAntigravityCard(p, j));
+    } else {
+      return renderNoQuota(p.label, host, '返回格式异常', { extraClass: qCls });
+    }
+  } else if (p.quotaType === 'kimi_balance') {
+    if (j.code === 0 && j.data) {
+      const avail = parseFloat(j.data.available_balance || 0).toFixed(2);
+      const cash = parseFloat(j.data.cash_balance || 0).toFixed(2);
+      const voucher = parseFloat(j.data.voucher_balance || 0).toFixed(2);
+      const availTag = parseFloat(avail) > 0 ? '<span class="tag tag-green">可用</span>' : '<span class="tag tag-red">欠费</span>';
+      return '<div class="card"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费</div>' +
+        '<div class="quota-row"><div><div class="label">可用余额（CNY）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(avail) + '</div></div>' +
+        '<div class="quota-row"><div><div class="label">现金余额</div></div><div class="value">¥' + mEsc(cash) + '</div></div>' +
+        '<div class="quota-row" style="border:none"><div><div class="label">代金券余额</div></div><div class="value">¥' + mEsc(voucher) + '</div></div>' +
+        '<div class="quota-row" style="border:none"><div></div>' + availTag + '</div></div>';
+    } else {
+      return renderNoQuota(p.label, host, 'API返回异常');
+    }
+  } else if (p.quotaType === 'kimi_coding_plan') {
+    const subtitle = host + ' · Coding Plan';
+    const limits = [];
+    const numeric = value => typeof value === 'number' || (typeof value === 'string' && value.trim())
+      ? Number(value) : NaN;
+    const windows = [
+      ['limit_5h', 'limit5h', 3, '5小时窗口'],
+      ['limit_7d', 'limit7d', 6, '周额度'],
+      ['limit_month_total', 'limitMonthTotal', 0, '月总额度'],
+      ['limit_month_code', 'limitMonthCode', 0, '月编程额度'],
+    ];
+    for (const [key, alternate, unit, label] of windows) {
+      const entry = j.usages?.[key] ?? j.usages?.[alternate];
+      const ratio = numeric(entry?.used_ratio ?? entry?.usedRatio);
+      if (Number.isFinite(ratio) && ratio >= 0 && ratio <= 1) {
+        limits.push({type: 'TOKENS_LIMIT', unit, label, percentage: Math.round(ratio * 1000) / 10,
+          nextResetTime: Date.parse(entry.reset_time ?? entry.resetTime)});
       }
     }
-    if (quotaAnyFailed) scheduleQuotaRetry();  // Y1: 单provider失败也30s快速重试
-  } catch(e) {
-    cards.push(renderNoQuota('供应商额度', '', '获取失败: '+e.message));
-    // P0(2026-10-22): 板块轮询5分钟一次太长，失败后30秒快速重试，不等下一轮
-    scheduleQuotaRetry();
+    const addLegacy = (entry, unit) => {
+      if (!entry || limits.some(limit => limit.unit === unit)) return;
+      const total = numeric(entry.limit), used = numeric(entry.used);
+      if (Number.isFinite(total) && total > 0 && Number.isFinite(used) && used >= 0) {
+        limits.push({type: 'TOKENS_LIMIT', unit, percentage: Math.round(used / total * 100),
+          nextResetTime: Date.parse(entry.resetTime)});
+      }
+    };
+    addLegacy(j.limits?.[0]?.detail, 3);
+    addLegacy(j.usage, 6);
+    if (limits.length) return renderQuotaCard(p.label, subtitle, limits);
+    const empty = Object.keys(j).every(key => ['quotaFetchedAt', 'cached', 'usages'].includes(key))
+      && (j.usages === undefined || (j.usages && typeof j.usages === 'object'
+        && !Array.isArray(j.usages) && !Object.keys(j.usages).length));
+    if (empty) return renderQuotaCard(p.label, subtitle, [], {
+      footerHtml: '<span class="tag tag-yellow" title="2026-12-02 已由账号持有人确认">会员已过期</span>',
+    });
+    return renderNoQuota(p.label, subtitle, 'Kimi 返回的额度数据无法识别');
+  } else if (p.quotaType === 'gcp_billing') {
+    const dsLabel = 'BigQuery 账单 · ' + (j.invoiceMonth ? (j.invoiceMonth + ' · ') : '') + (j.dataset || 'billing_export');
+    if (j.available === false) {
+      return '<div class="card' + clsAttr + '" data-provider-card="google_billing">' +
+        '<div class="provider-name">' + mEsc(p.label) + '</div>' +
+        '<div class="provider-sub">' + mEsc(dsLabel) + '</div>' +
+        '<div class="quota-row"><div><div class="label">状态</div></div><div><span class="tag tag-blue">待首次出账</span></div></div>' +
+        '<div class="quota-row" style="border:none;padding:2px 0"><div style="font-size:11px;color:var(--dim)">' + mEsc(j.hint || '已连通 · 首份账单生成中（2~24h）') + '</div></div></div>';
+    } else if (j.available === true) {
+      const cur = String(j.currency || 'USD').toUpperCase();
+      const sym = (cur === 'JPY' || cur === 'CNY') ? '¥' : '$';
+      const apiGross = Number(j.apiGross != null ? j.apiGross : j.monthGross);
+      const apiCredits = Number(j.apiCredits != null ? j.apiCredits : (j.monthCredits != null ? j.monthCredits : 0));
+      const apiNet = Number(j.apiNet != null ? j.apiNet : j.monthNet);
+      const todayApi = Number(j.todayApiGross != null ? j.todayApiGross : (j.todayGross != null ? j.todayGross : 0));
+      const billAdjustment = Number(j.billAdjustment != null ? j.billAdjustment : 0);
+      const billTax = Number(j.billTax != null ? j.billTax : 0);
+      const promoCredits = (j.apiPromoCredits != null) ? Number(j.apiPromoCredits) : null;
+      const discountCredits = (j.apiDiscountCredits != null) ? Number(j.apiDiscountCredits) : null;
+      if (!isFinite(apiGross) || !isFinite(apiNet) || !isFinite(billAdjustment) || !isFinite(billTax)) {
+        return renderNoQuota(p.label, dsLabel, '账单数值异常', { extraClass: qCls });
+      } else {
+        const cleanZero = v => Math.abs(v) < 0.005 ? 0 : v;
+        const fmtAmt = v => {
+          const n = cleanZero(v);
+          return (n < 0 ? '-' : '') + sym + Math.abs(n).toFixed(2);
+        };
+        const grossClean = cleanZero(apiGross);
+        const netClean = cleanZero(apiNet);
+        const creditsVal = (isFinite(apiCredits) && cleanZero(apiCredits) > 0) ? cleanZero(apiCredits) : 0;
+        const creditsText = creditsVal > 0 ? ('-' + sym + creditsVal.toFixed(2)) : (sym + '0.00');
+        let creditDetailHtml = '';
+        if (promoCredits != null && discountCredits != null && isFinite(promoCredits) && isFinite(discountCredits)) {
+          const parts = [];
+          if (cleanZero(promoCredits) > 0) parts.push('促销赠金 ' + fmtAmt(promoCredits));
+          if (cleanZero(discountCredits) > 0) parts.push('折扣 ' + fmtAmt(discountCredits));
+          if (parts.length) {
+            creditDetailHtml = '<div class="gcp-sub">' + mEsc(parts.join(' + ')) + '</div>';
+          }
+        }
+        const todaySubHtml = (isFinite(todayApi) && cleanZero(todayApi) > 0)
+          ? '<div class="sub">今日 ' + mEsc(fmtAmt(todayApi)) + '</div>'
+          : '';
+        const tagHtml = (grossClean > 0 && netClean <= 0 && creditsVal > 0)
+          ? '<span class="tag tag-green">赠金与折扣全额抵扣</span>'
+          : (netClean > 0
+            ? '<span class="tag tag-blue">本月有 API 净费用</span>'
+            : '<span class="tag tag-dim">本月暂无 API 用量</span>');
+        return '<div class="card' + clsAttr + '" data-provider-card="google_billing">' +
+          '<div class="provider-name">' + mEsc(p.label) + '</div>' +
+          '<div class="provider-sub">' + mEsc(dsLabel) + '</div>' +
+          '<div class="quota-row"><div><div class="label">Gemini API 使用费（' + mEsc(cur) + '）</div>' + todaySubHtml + '</div><div class="value" style="color:var(--green)">' + mEsc(fmtAmt(apiGross)) + '</div></div>' +
+          '<div class="gcp-breakdown">' +
+            '<div class="gcp-line"><span class="gcp-k">赠金与折扣抵扣</span><span class="gcp-v' + (creditsVal > 0 ? ' gcp-v-green' : '') + '">' + mEsc(creditsText) + '</span></div>' +
+            creditDetailHtml +
+            '<div class="gcp-line"><span class="gcp-k">API 净费用</span><span class="gcp-v' + (netClean <= 0 ? ' gcp-v-green' : '') + '">' + mEsc(fmtAmt(apiNet)) + '</span></div>' +
+            '<div class="gcp-sep"></div>' +
+            '<div class="gcp-line"><span class="gcp-k">账单调整（非 API）</span><span class="gcp-v">' + mEsc(fmtAmt(billAdjustment)) + '</span></div>' +
+            '<div class="gcp-line"><span class="gcp-k">税费</span><span class="gcp-v">' + mEsc(fmtAmt(billTax)) + '</span></div>' +
+          '</div>' +
+          '<div class="quota-row gcp-foot"><div class="gcp-note">非 API 项单列 · 付款状态以真实凭证为准</div>' + tagHtml + '</div></div>';
+      }
+    } else {
+      return renderNoQuota(p.label, dsLabel, 'API返回异常', { extraClass: qCls });
+    }
+  } else if (p.quotaType === 'tencent_billing') {
+    const subLabel = '费用中心 · ' + ((j && j.month) ? j.month : '本月账单');
+    if (j.available === true) {
+      const hasBal = j.balanceAvailable === true && typeof j.balanceCny === 'number' && isFinite(j.balanceCny);
+      const monthCost = Number(j.monthCost);
+      const monthReal = Number(j.monthRealBill);
+      const oweCny = Number(j.oweCny || 0);
+      const prodList = Array.isArray(j.products) ? j.products : [];
+      const prodStr = prodList.filter(x => x && x.name && isFinite(Number(x.cost)) && Number(x.cost) > 0)
+        .slice(0, 2)
+        .map(x => String(x.name) + ' ¥' + Number(x.cost).toFixed(2))
+        .join(' · ');
+      if (hasBal) {
+        const balVal = Number(j.balanceCny);
+        const valColor = oweCny > 0 ? 'var(--red)' : (balVal <= 0 ? 'var(--yellow)' : 'var(--green)');
+        const billLine = '本月实付 ¥' + (isFinite(monthReal) ? monthReal.toFixed(2) : '0.00') + ' · 本月成本 ¥' + (isFinite(monthCost) ? monthCost.toFixed(2) : '0.00');
+        const detailLine = prodStr ? (billLine + '（' + prodStr + '）') : billLine;
+        const balTag = oweCny > 0
+          ? '<span class="tag tag-red">已欠费 ¥' + mEsc(oweCny.toFixed(2)) + '</span>'
+          : '<span class="tag tag-green">余额实时</span>';
+        return '<div class="card' + clsAttr + '" data-provider-card="tencent_billing">' +
+          '<div class="provider-name">' + mEsc(p.label) + '</div>' +
+          '<div class="provider-sub">' + mEsc(subLabel) + '</div>' +
+          '<div class="quota-row"><div><div class="label">账户余额（CNY）</div></div><div class="value" style="color:' + valColor + '">¥' + mEsc(balVal.toFixed(2)) + '</div></div>' +
+          '<div class="quota-row" style="padding:2px 0"><div style="font-size:10px;color:var(--dim)">' + mEsc(detailLine) + '</div></div>' +
+          '<div class="quota-row" style="border:none"><div></div>' + balTag + '</div></div>';
+      } else {
+        const costVal = isFinite(monthCost) ? monthCost : 0;
+        const realStr = '本月实付 ¥' + (isFinite(monthReal) ? monthReal.toFixed(2) : '0.00');
+        const detailLine = prodStr ? (realStr + ' · ' + prodStr) : realStr;
+        const costTag = (isFinite(monthReal) && monthReal > 0)
+          ? '<span class="tag tag-blue">本月有实付</span>'
+          : '<span class="tag tag-green">纯只读账单</span>';
+        return '<div class="card' + clsAttr + '" data-provider-card="tencent_billing">' +
+          '<div class="provider-name">' + mEsc(p.label) + '</div>' +
+          '<div class="provider-sub">' + mEsc(subLabel) + '</div>' +
+          '<div class="quota-row"><div><div class="label">本月成本（CNY）</div></div><div class="value" style="color:var(--green)">¥' + mEsc(costVal.toFixed(2)) + '</div></div>' +
+          '<div class="quota-row" style="padding:2px 0"><div style="font-size:10px;color:var(--dim)">' + mEsc(detailLine) + '</div></div>' +
+          '<div class="quota-row" style="border:none"><div></div>' + costTag + '</div></div>';
+      }
+    } else {
+      return renderNoQuota(p.label, subLabel, 'API返回异常', { extraClass: qCls });
+    }
+  } else if (p.quotaType === 'runpod_gpu') {
+    if (j.balance !== undefined) {
+      const bal = parseFloat(j.balance).toFixed(2);
+      const podRows = j.pods || [];
+      // R1(2026-10-28 R1审): 底部标签按RUNNING运行数判定，不再拿列表长度当运行数；服务端给全量计数，旧缓存无此字段时前端兜底；计数parseInt防非数字串入innerHTML
+      const runningN = (j.runningCount != null) ? (parseInt(j.runningCount, 10) || 0) : podRows.filter(pd => pd.status === 'RUNNING').length;
+      const totalN = (j.podCount != null) ? (parseInt(j.podCount, 10) || 0) : podRows.length;
+      let podHtml = '';
+      podRows.forEach(pd => {
+        // R1: 每行始终展示真实status（EXITED/ERROR也会返回cost，不能只显时薪）；R2(2026-10-28 R1审): pod名/GPU/状态均为用户可控字符串，入DOM前统一mEsc转义
+        const st = String(pd.status || 'UNKNOWN');
+        const right = (pd.costPerHr != null) ? mEsc(st) + ' · $' + parseFloat(pd.costPerHr).toFixed(2) + '/时' : mEsc(st);
+        podHtml += '<div class="quota-row"><div><div class="label">' + mEsc(pd.name || 'pod') + (pd.gpu ? ' · ' + mEsc(pd.gpu) : '') + '</div></div><div class="value">' + right + '</div></div>';
+      });
+      if (totalN > podRows.length) podHtml += '<div class="quota-row"><div><div class="label">…共 ' + totalN + ' 个</div></div><div></div></div>';
+      const podTag = runningN > 0 ? '<span class="tag tag-green">GPU 运行中 ×' + runningN + '</span>'
+        : (totalN > 0 ? '<span class="tag" style="background:rgba(210,153,34,0.18);color:#d29922">GPU 已停 ×' + totalN + '</span>'
+        : '<span class="tag tag-green">GPU 未开机</span>');
+      return '<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费（云GPU）</div>' +
+        '<div class="quota-row"><div><div class="label">余额（USD）</div></div><div class="value" style="color:var(--green)">$' + bal + '</div></div>' +
+        podHtml +
+        '<div class="quota-row" style="border:none"><div></div>' + podTag + '</div></div>';
+    } else {
+      return renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls });
+    }
+  } else if (p.quotaType === 'tikhub_balance') {
+    if (j.balance !== undefined) {
+      const bal = parseFloat(j.balance);
+      const fc = parseFloat(j.freeCredit || 0);
+      if (!isFinite(bal)) {  // 非法值fail-closed，不伪装0
+        return renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls });
+      } else {
+        const acctTag = j.active === false ? '<span class="tag tag-red">账号异常</span>' : '<span class="tag tag-green">账号正常</span>';
+        let rows = '<div class="quota-row"><div><div class="label">余额（USD）</div></div><div class="value" style="color:var(--green)">$' + bal.toFixed(2) + '</div></div>';
+        if (isFinite(fc) && fc > 0) {
+          rows += '<div class="quota-row"><div><div class="label">免费额度（USD）</div></div><div class="value">$' + fc.toFixed(2) + '</div></div>';
+        }
+        return '<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 按量付费（社媒API）</div>' +
+          rows +
+          '<div class="quota-row" style="border:none"><div></div>' + acctTag + '</div></div>';
+      }
+    } else {
+      return renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls });
+    }
+  } else if (p.quotaType === 'neurospark_usage') {
+    if (j.totalSpend !== undefined) {
+      const ts = parseFloat(j.totalSpend), td = parseFloat(j.todaySpend);
+      const tc = parseInt(j.totalCalls, 10) || 0, dc = parseInt(j.todayCalls, 10) || 0;
+      if (!isFinite(ts)) {
+        return renderNoQuota(p.label, host, 'API返回异常');
+      } else {
+        // 1123迭代③（好好设计）：主数值只留短数（累计$X），辅信息降级小字行——层级清晰不拥挤
+        let rows = '<div class="quota-row"><div><div class="label">累计消费（USD）</div></div><div class="value" style="color:var(--green)">$' + ts.toFixed(4) + '</div></div>' +
+          '<div class="quota-row" style="border:none;padding:1px 0"><div></div><div style="font-size:10px;color:var(--dim)">今日 $' + (isFinite(td) ? td.toFixed(4) : '0.0000') + ' · 共' + tc + '次调用 · 后付费</div></div>';
+        return '<div class="card"><div class="provider-name">' + mEsc(p.label) + '</div><div class="provider-sub">' + mEsc(host) + ' · 余额见控制台</div>' +
+          rows + '</div>';
+      }
+    } else {
+      return renderNoQuota(p.label, host, 'API返回异常');
+    }
+  } else if (p.quotaType === 'codex_usage') {
+    if (j.primaryWindow && j.primaryWindow.usedPercent != null) {
+      const planName = {'prolite':'Pro Lite','pro':'Pro','plus':'Plus','free':'Free'}[j.plan] || (j.plan || '').toUpperCase();
+      const restrictedTag = j.allowed === false ? ' <span class="tag tag-red">额度受限</span>' : '';
+      const toLimit = (w) => {
+        const v = w.usedPercent;
+        if (typeof v !== 'number' || !isFinite(v) || v < 0) return null;  // R2(1110): 非法值fail-closed，不伪装0%
+        return {
+          type: 'TOKENS_LIMIT',
+          unit: w.limitWindowSeconds === 604800 ? 6 : (w.limitWindowSeconds === 18000 ? 3 : 0),
+          percentage: v,
+          nextResetTime: w.resetAt ? w.resetAt * 1000 : null
+        };
+      };
+      const pLimit = toLimit(j.primaryWindow);
+      if (pLimit == null) {
+        return renderNoQuota(p.label, host, '数据异常（usedPercent非法）');  // R2: 非法值显示数据异常，不得显示0%
+      } else {
+        const limits = [pLimit];
+        const sLimit = j.secondaryWindow ? toLimit(j.secondaryWindow) : null;
+        if (sLimit != null) limits.push(sLimit);
+        return renderQuotaCard(p.label, 'ChatGPT 订阅 · ' + planName, limits, { badgeHtml: restrictedTag });
+      }
+    } else {
+      return renderNoQuota(p.label, host, 'API返回异常');
+    }
+  } else if (p.quotaType === 'antigravity_quota') {
+    return renderAntigravityCard(p, j);
   }
-  document.getElementById('providerGrid').innerHTML = cards.join('');
-  updateQuotaPageBadge(providerCount);
+  return '';
+}
+
+const quotaCards = new Map();
+const quotaQueue = [];
+const QUOTA_PARALLEL = 3;
+const QUOTA_INTERVAL_MS = 300000;
+let quotaRequests = 0;
+let quotaListPending;
+let quotaListNextCheck = 0;
+
+async function requestQuotaJson(url, options = {}) {
+  const response = await fetch(url, {
+    cache: 'no-store', signal: AbortSignal.timeout(45000), ...options,
+  });
+  if (response.redirected || response.status === 401 || /\/login(?:[?#]|$)/.test(response.url)) {
+    throw new Error('登录已过期，请重新登录');
+  }
+  if (!(response.headers.get('content-type') || '').includes('json')) {
+    throw new Error('连接暂时异常（HTTP ' + response.status + '）');
+  }
+  const data = await response.json();
+  if (!response.ok || !data || data.error) {
+    throw new Error(data?.error || ('HTTP ' + response.status));
+  }
+  return data;
+}
+
+function quotaTimestamp(timestamp) {
+  return new Date(timestamp).toLocaleString('zh-CN', {
+    month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+}
+
+function quotaElement(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content.firstElementChild;
+}
+
+function paintQuotaCard(state) {
+  const { provider, card } = state;
+  const isAgy = provider.id === 'antigravity';
+  const title = card.querySelector('.provider-name');
+  const head = document.createElement('div');
+  head.className = 'card-head-row';
+  title.replaceWith(head);
+  const move = document.createElement('button');
+  move.type = 'button';
+  move.className = 'quota-move';
+  move.draggable = true;
+  move.textContent = '⠿';
+  move.title = '拖到另一张卡片，或依次点选两个换位按钮';
+  move.setAttribute('aria-label', '换位 ' + provider.label);
+  move.setAttribute('aria-pressed', String(provider.id === selectedQuotaId));
+  head.append(move, title);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'card-refresh-btn';
+  button.textContent = '刷新';
+  button.setAttribute('aria-label', '刷新 ' + provider.label);
+  if (isAgy) {
+    button.id = 'btnRefreshAntigravity';
+    button.title = '打开官方 agy，等待新额度快照，无需对话';
+  }
+  button.addEventListener('click', () => queueQuotaCheck(state, true));
+  head.append(button);
+  const status = document.createElement('div');
+  status.className = 'card-refresh-hint';
+  status.setAttribute('role', 'status');
+  card.append(status);
+  updateQuotaCardStatus(state);
+}
+
+function updateQuotaCardStatus(state) {
+  const { card, checkedAt, pending, failure, note } = state;
+  const button = card.querySelector('.card-refresh-btn');
+  button.disabled = Boolean(pending);
+  button.textContent = pending ? '刷新中…' : '刷新';
+  const status = card.querySelector('.card-refresh-hint');
+  status.style.color = failure ? 'var(--yellow)' : '';
+  if (!state.hasResult) {
+    card.querySelector('.no-quota').textContent = pending ? '正在查询…' : '暂无额度数据';
+  }
+  const timeLabel = state.provider.id === 'antigravity' ? '同步于 ' : '查询于 ';
+  const time = checkedAt ? (failure ? '上次数据 ' : timeLabel) + quotaTimestamp(checkedAt) : '';
+  status.textContent = [failure, note, time].filter(Boolean).join(' · ');
+}
+
+function quotaPageVisible() {
+  return _activePageTab === 'quota' && !document.hidden;
+}
+
+function queueQuotaCheck(state, manual = false) {
+  if (state.pending) return state.pending;
+  state.pending = new Promise(resolve => {
+    const job = { state, manual, resolve };
+    if (manual) quotaQueue.unshift(job);
+    else quotaQueue.push(job);
+  });
+  updateQuotaCardStatus(state);
+  drainQuotaQueue();
+  return state.pending;
+}
+
+function drainQuotaQueue() {
+  while (quotaRequests < QUOTA_PARALLEL && quotaQueue.length) {
+    const { state, manual, resolve } = quotaQueue.shift();
+    if (!manual && !quotaPageVisible()) {
+      state.pending = null;
+      updateQuotaCardStatus(state);
+      resolve();
+      continue;
+    }
+    quotaRequests++;
+    loadQuotaCard(state, manual).finally(() => {
+      quotaRequests--;
+      state.pending = null;
+      updateQuotaCardStatus(state);
+      resolve();
+      drainQuotaQueue();
+    });
+  }
+}
+
+async function loadQuotaCard(state, manual) {
+  const { provider } = state;
+  const isAgy = provider.id === 'antigravity';
+  state.note = '';
+  try {
+    const path = '/quota/' + encodeURIComponent(provider.id);
+    const j = await (isAgy
+      ? requestQuotaJson(path + '/refresh' + (manual ? '' : '?mode=auto'), { method: 'POST' })
+      : requestQuotaJson(path + (manual || state.failure ? '?refresh=1' : '')));
+    const stampedAt = isAgy ? j.updatedAt : j.quotaFetchedAt;
+    const card = quotaElement(renderProviderQuota(provider, j, state.layout));
+    if (!card || (card.querySelector('.no-quota') && !(isAgy && j.available === false))) {
+      throw new Error(card?.querySelector('.no-quota')?.textContent || '返回格式异常');
+    }
+    const feedback = j.refreshError || (isAgy && manual && !j.throttled && !j.snapshotUpdated
+      ? '未收到新的额度快照' : '');
+    if (!state.checkedAt || (Number.isFinite(stampedAt) ? stampedAt >= state.checkedAt : !isAgy && !j.cached)) {
+      card.dataset.providerCard = provider.id;
+      setQuotaWidth(card, state.layout);
+      state.card.replaceWith(card);
+      state.card = card;
+      state.hasResult = true;
+      state.checkedAt = stampedAt || (isAgy || j.cached ? 0 : Date.now());
+      paintQuotaCard(state);
+    }
+    if (feedback || j.cached) {
+      throw new Error(feedback || '供应商暂不可用');
+    }
+    if (isAgy && manual) {
+      state.note = j.throttled ? `刚同步过（${j.cooldownRemainingSec}秒冷却）` : '✅ 已实时同步最新余量';
+    }
+    state.failure = '';
+    state.failures = 0;
+    state.nextCheck = (isAgy && state.checkedAt ? state.checkedAt : Date.now()) + QUOTA_INTERVAL_MS;
+  } catch (error) {
+    state.failure = error.name === 'TimeoutError' ? '查询超时' : error.message;
+    state.failures++;
+    const delay = Math.min(QUOTA_INTERVAL_MS, 15000 * 2 ** Math.min(5, state.failures - 1));
+    const loginExpired = state.failure.startsWith('登录已过期');
+    state.nextCheck = Date.now() + (loginExpired ? QUOTA_INTERVAL_MS : delay);
+  }
+  updateQuotaPageBadge();
+}
+
+const quotaGrid = document.getElementById('providerGrid');
+const resetOrderButton = document.getElementById('quotaResetOrder');
+const moveStatus = document.getElementById('quotaMoveStatus');
+const quotaOrderKey = 'quota-card-order-v1';
+let quotaSlots = [];
+let selectedQuotaId = null;
+let draggedQuotaId = null;
+let savedOrder = [];
+try {
+  const stored = JSON.parse(localStorage.getItem(quotaOrderKey));
+  if (Array.isArray(stored)) savedOrder = [...new Set(stored.filter(id => typeof id === 'string'))];
+} catch {}
+
+function setQuotaWidth(card, layout) {
+  card.classList.remove('card-wide', 'card-half', 'card-quarter');
+  if (layout) card.classList.add(layout);
+}
+
+function applyQuotaOrder() {
+  const order = savedOrder.filter(id => quotaCards.has(id));
+  for (const {id} of quotaSlots) if (!order.includes(id)) order.push(id);
+  const layouts = quotaSlots.map(slot => slot.layout);
+  const defaultWide = layouts.indexOf('card-wide');
+  const currentWide = order.indexOf('antigravity');
+  const movedWide = currentWide >= 0 && defaultWide >= 0 && currentWide !== defaultWide;
+  quotaGrid.classList.toggle('moved-wide', movedWide);
+  if (movedWide) {
+    layouts[defaultWide] = layouts[currentWide];
+    layouts[currentWide] = 'card-wide';
+  }
+  order.forEach((id, index) => {
+    const state = quotaCards.get(id);
+    state.layout = layouts[index];
+    setQuotaWidth(state.card, state.layout);
+    state.card.querySelector('.quota-move').setAttribute('aria-pressed', String(id === selectedQuotaId));
+    quotaGrid.append(state.card);
+  });
+  resetOrderButton.hidden = order.every((id, i) => quotaSlots[i].id === id);
+}
+
+function saveQuotaOrder(order) {
+  savedOrder = order;
+  try { localStorage.setItem(quotaOrderKey, JSON.stringify(order)); }
+  catch { moveStatus.textContent += '（仅本次页面有效）'; }
+  applyQuotaOrder();
+}
+
+function swapQuotaCards(first, second) {
+  if (first === second || !quotaCards.has(first) || !quotaCards.has(second)) return;
+  selectedQuotaId = null;
+  const order = Array.from(quotaGrid.children, card => card.dataset.providerCard);
+  moveStatus.textContent = quotaCards.get(first).provider.label + ' 与 ' + quotaCards.get(second).provider.label + ' 已换位';
+  saveQuotaOrder(order.map(id => id === first ? second : id === second ? first : id));
+  quotaCards.get(first).card.querySelector('.quota-move').focus({preventScroll: true});
+}
+
+quotaGrid.addEventListener('click', event => {
+  const handle = event.target.closest('.quota-move');
+  if (!handle) return;
+  const id = handle.closest('.card').dataset.providerCard;
+  if (selectedQuotaId && selectedQuotaId !== id) return swapQuotaCards(selectedQuotaId, id);
+  selectedQuotaId = selectedQuotaId ? null : id;
+  handle.setAttribute('aria-pressed', String(Boolean(selectedQuotaId)));
+  moveStatus.textContent = selectedQuotaId ? '请选择要交换的另一张卡片' : '';
+});
+quotaGrid.addEventListener('dragstart', event => {
+  const handle = event.target.closest('.quota-move');
+  if (!handle) return;
+  const card = handle.closest('.card');
+  draggedQuotaId = card.dataset.providerCard;
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', draggedQuotaId);
+  event.dataTransfer.setDragImage(card, 24, 24);
+});
+quotaGrid.addEventListener('dragover', event => {
+  const target = event.target.closest('[data-provider-card]');
+  quotaGrid.querySelector('.swap-target')?.classList.remove('swap-target');
+  if (!draggedQuotaId || !target || target.dataset.providerCard === draggedQuotaId) return;
+  event.preventDefault();
+  target.classList.add('swap-target');
+});
+quotaGrid.addEventListener('drop', event => {
+  const target = event.target.closest('[data-provider-card]');
+  if (!draggedQuotaId || !target) return;
+  event.preventDefault();
+  swapQuotaCards(draggedQuotaId, target.dataset.providerCard);
+});
+quotaGrid.addEventListener('dragend', () => {
+  draggedQuotaId = null;
+  quotaGrid.querySelector('.swap-target')?.classList.remove('swap-target');
+});
+resetOrderButton.addEventListener('click', () => {
+  selectedQuotaId = null;
+  moveStatus.textContent = '已恢复默认顺序';
+  saveQuotaOrder([]);
+});
+
+function reconcileQuotaCards(providers) {
+  const grid = document.getElementById('providerGrid');
+  grid.querySelector('.loading')?.remove();
+  const ids = new Set(providers.map(p => p.id));
+  const hasBothCloud = ['google_billing', 'tencent_billing'].every(id => ids.has(id));
+  // Put the billing cards at Kimi's former position, keeping both cloud bills side by side.
+  const billingFirst = ids.has('kimi') && ids.has('google_billing');
+  if (billingFirst) {
+    const billing = providers.filter(p => ['google_billing', 'tencent_billing'].includes(p.id));
+    const kimi = providers.find(p => p.id === 'kimi');
+    providers = providers.flatMap(p => p === kimi ? billing
+      : p.id === 'google_billing' ? [kimi] : p.id === 'tencent_billing' ? [] : [p]);
+  }
+  const bottomRow = [billingFirst ? 'kimi' : 'google_billing', 'runpod', 'tikhub', 'deepseek'];
+  const useQuarterRow = !hasBothCloud && bottomRow.every(id => ids.has(id));
+  for (const [id, state] of quotaCards) {
+    if (ids.has(id)) continue;
+    state.card.remove();
+    quotaCards.delete(id);
+  }
+  quotaSlots = [];
+  if (!ids.has(selectedQuotaId)) selectedQuotaId = null;
+  for (const provider of providers) {
+    const id = provider.id;
+    const layout = id === 'antigravity' ? 'card-wide'
+      : hasBothCloud && ['google_billing', 'tencent_billing'].includes(id) ? 'card-half'
+      : useQuarterRow && bottomRow.includes(id) ? 'card-quarter' : '';
+    let state = quotaCards.get(id);
+    if (!state) {
+      const card = quotaElement(renderNoQuota(provider.label, '', '查询额度中…', { extraClass: layout }));
+      card.dataset.providerCard = id;
+      state = { provider, layout, card, failures: 0, nextCheck: 0 };
+      paintQuotaCard(state);
+      quotaCards.set(id, state);
+    }
+    state.provider = provider;
+    quotaSlots.push({id, layout});
+  }
+  applyQuotaOrder();
+  updateQuotaPageBadge(providers.length);
+}
+
+async function fetchProviderQuotas() {
+  if (!quotaPageVisible()) return;
+  if (Date.now() >= quotaListNextCheck && !quotaListPending) {
+    const status = document.getElementById('quotaListStatus');
+    quotaListPending = requestQuotaJson('/providers').then(providers => {
+      if (!Array.isArray(providers)) throw new Error('供应商列表格式异常');
+      reconcileQuotaCards(providers);
+      quotaListNextCheck = Date.now() + QUOTA_INTERVAL_MS;
+      status.textContent = providers.length ? '' : '暂无已配置的供应商';
+    }).catch(error => {
+      status.textContent = '供应商列表暂不可用 · ' + error.message;
+      document.querySelector('#providerGrid .loading')?.remove();
+      quotaListNextCheck = Date.now() + (error.message.startsWith('登录已过期') ? QUOTA_INTERVAL_MS : 15000);
+    }).finally(() => { quotaListPending = null; });
+  }
+  await quotaListPending;
+  if (!quotaPageVisible()) return;
+  await Promise.all([...quotaCards.values()].filter(state => Date.now() >= state.nextCheck)
+    .map(state => queueQuotaCheck(state)));
 }
 
 let _allSessions = [];
@@ -1330,7 +1782,7 @@ function renderAgentCards() {
 
 async function refresh() {
   document.getElementById('lastUpdate').textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN');
-  await Promise.all([fetchProviderQuotas(), fetchProjectsStatus(), fetchSessions(), fetchCron(), fetchHealth(), fetchEmailStatus()]);
+  await Promise.all([fetchProjectsStatus(), fetchSessions(), fetchCron(), fetchHealth(), fetchEmailStatus()]);
 }
 
 // ===== 系统健康模块 =====
@@ -1866,14 +2318,41 @@ async function fetchSystemTasks() {
   }
 }
 
-// ===== 顶层页面页卡切换（2026-11-27 运营监控 / 额度与费用 / 活跃项目 / 运维与任务）=====
+// ===== 通用审核中心（文稿在线修改提交 + 审片）=====
 (() => {
-const get = (id) => document.getElementById("review-" + id);
+const byId = (id) => document.getElementById(id);
+const get = (id) => byId("review-" + id);
+const docEl = (id) => byId("doc-" + id);
 const player = get("video");
 const select = get("versions");
 const noteInput = get("note");
+const docSelect = docEl("select");
+const docEditor = docEl("editor");
+const docDiff = docEl("diff");
+const docNote = docEl("note");
+const docSaveStatus = docEl("save-status");
+const subtabDocs = byId("review-subtab-docs");
+const subtabVideos = byId("review-subtab-videos");
+const docPanel = byId("review-doc-panel");
+const videoPanel = byId("review-video-panel");
+const hubRefreshBtn = byId("review-hub-refresh");
+
 let videos = [];
 let active;
+let docs = [];
+let activeDoc = null;
+let docDirty = false;
+let docViewMode = "edit";
+let activeSub = "docs";
+let userPickedSub = false;
+let initialized = false;
+let loadingHub = false;
+
+const DOC_STATUS_LABELS = {
+  pending: ["待审核", "doc-state-pending"],
+  submitted: ["已提交修改", "doc-state-submitted"],
+  approved: ["已确认定稿", "doc-state-approved"],
+};
 
 function timecode(seconds) {
   return [Math.floor(seconds / 60), Math.floor(seconds % 60)]
@@ -1881,7 +2360,7 @@ function timecode(seconds) {
 }
 
 async function request(path, data) {
-  const options = data === undefined ? {} : {
+  const options = data === undefined ? { cache: "no-store" } : {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
@@ -1893,6 +2372,376 @@ async function request(path, data) {
   return result;
 }
 
+function updateCounts() {
+  byId("review-docs-count").textContent = String(docs.length);
+  byId("review-videos-count").textContent = String(videos.length);
+  const pendingDocs = docs.filter(item => item.status === "pending").length;
+  const totalBadge = pendingDocs + videos.length;
+  const badge = byId("pageBadgeReview");
+  if (badge) badge.textContent = totalBadge > 0 ? String(totalBadge) : "";
+}
+
+function switchSub(sub, manual = false) {
+  activeSub = sub === "videos" ? "videos" : "docs";
+  if (manual) userPickedSub = true;
+  const isDocs = activeSub === "docs";
+  subtabDocs.classList.toggle("active", isDocs);
+  subtabDocs.setAttribute("aria-selected", isDocs ? "true" : "false");
+  subtabVideos.classList.toggle("active", !isDocs);
+  subtabVideos.setAttribute("aria-selected", !isDocs ? "true" : "false");
+  docPanel.hidden = !isDocs;
+  videoPanel.hidden = isDocs;
+  if (isDocs && player) player.pause();
+}
+
+subtabDocs.addEventListener("click", () => switchSub("docs", true));
+subtabVideos.addEventListener("click", () => switchSub("videos", true));
+
+// ---- 文稿审核逻辑 ----
+function setDocSaveStatus(text, kind = "") {
+  docSaveStatus.textContent = text;
+  docSaveStatus.className = kind;
+}
+
+function extractSpokenText(raw) {
+  const out = [];
+  for (const line of (raw || "").replace(/\r\n?/g, "\n").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) { out.push(""); continue; }
+    if (/^#{1,6}\s+/.test(trimmed)) continue;
+    if (/^>\s*/.test(trimmed)) continue;
+    if (/^-{3,}$/.test(trimmed)) continue;
+    if (/^-\s+[^：:\n]{1,14}[：:]/.test(trimmed)) continue;
+    const cleaned = trimmed
+      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+      .replace(/[*_`~]+/g, "")
+      .trim();
+    if (cleaned) out.push(cleaned);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function syncLocalPrompter(cleanText, title = "", updatedAt = "") {
+  const key = "dashboard.prompter.v1";
+  try {
+    const prev = JSON.parse(localStorage.getItem(key) || "{}") || {};
+    prev.draft = cleanText;
+    prev.retakeIndex = null;
+    if (updatedAt) {
+      prev.syncedAt = updatedAt;
+      prev.syncedDraft = cleanText;
+    }
+    localStorage.setItem(key, JSON.stringify(prev));
+  } catch (_) {}
+  const frame = byId("prompter-frame");
+  if (frame && frame.hasAttribute("src") && frame.contentWindow) {
+    try {
+      frame.contentWindow.postMessage({ type: "prompter-load-draft", draft: cleanText, title, updatedAt }, location.origin);
+    } catch (_) {}
+  }
+}
+
+function updateDocStats() {
+  const raw = docEditor.value || "";
+  const totalNonWs = raw.replace(/\s+/g, "").length;
+  const spokenTextClean = extractSpokenText(raw);
+  const spokenCount = spokenTextClean.replace(/\s+/g, "").length;
+  const estSec = Math.round((spokenCount / 300) * 60);
+  const mins = Math.floor(estSec / 60);
+  const secs = estSec % 60;
+  const estLabel = spokenCount > 0 ? ` · 约 ${mins}分${String(secs).padStart(2, "0")}秒` : "";
+  const extraLabel = totalNonWs !== spokenCount ? `（含备注共 ${totalNonWs} 字）` : "";
+  docEl("stats").textContent = `口播 ${spokenCount} 字${estLabel}${extraLabel}`;
+}
+
+function setDocDirty(flag) {
+  docDirty = Boolean(flag);
+  docEl("dirty-badge").hidden = !docDirty;
+}
+
+function computeLineDiff(beforeText, afterText) {
+  const a = (beforeText || "").split("\n");
+  const b = (afterText || "").split("\n");
+  const n = a.length;
+  const m = b.length;
+  if (n * m > 400000) {
+    return [
+      { type: "del", text: "（文稿较长，仅展示当前编辑版本）" },
+      ...b.map(line => ({ type: "same", text: line })),
+    ];
+  }
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const out = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      out.push({ type: "same", text: a[i] });
+      i++;
+      j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      out.push({ type: "del", text: a[i] });
+      i++;
+    } else {
+      out.push({ type: "add", text: b[j] });
+      j++;
+    }
+  }
+  while (i < n) out.push({ type: "del", text: a[i++] });
+  while (j < m) out.push({ type: "add", text: b[j++] });
+  return out;
+}
+
+function renderDocDiff() {
+  if (!activeDoc) return;
+  const lines = computeLineDiff(activeDoc.original_content || "", docEditor.value || "");
+  const changed = lines.some(line => line.type !== "same");
+  docDiff.replaceChildren();
+  if (!changed) {
+    const empty = document.createElement("div");
+    empty.className = "doc-diff-line doc-diff-same";
+    empty.textContent = "当前正文与送审原稿完全一致，暂无改动。";
+    docDiff.append(empty);
+    return;
+  }
+  for (const line of lines) {
+    const row = document.createElement("div");
+    row.className = "doc-diff-line " + (line.type === "add" ? "doc-diff-add" : line.type === "del" ? "doc-diff-del" : "doc-diff-same");
+    const prefix = line.type === "add" ? "+ " : line.type === "del" ? "- " : "  ";
+    row.textContent = prefix + line.text;
+    docDiff.append(row);
+  }
+}
+
+function setDocViewMode(mode) {
+  docViewMode = mode === "diff" ? "diff" : "edit";
+  const isEdit = docViewMode === "edit";
+  docEl("mode-edit").classList.toggle("active", isEdit);
+  docEl("mode-diff").classList.toggle("active", !isEdit);
+  docEditor.hidden = !isEdit;
+  docDiff.hidden = isEdit;
+  if (!isEdit) renderDocDiff();
+}
+
+function renderDocDetail(detail) {
+  activeDoc = detail;
+  docEl("kind").textContent = detail.kind || "文稿";
+  docEl("stage").textContent = detail.stage || "";
+  const [label, cls] = DOC_STATUS_LABELS[detail.status] || [detail.status || "待审核", "doc-state-pending"];
+  const stateBadge = docEl("state-badge");
+  stateBadge.textContent = detail.version > 0 ? `${label} · v${detail.version}` : label;
+  stateBadge.className = "doc-state-tag " + cls;
+  docEl("updated").textContent = detail.updated_at ? `更新于 ${detail.updated_at}` : "";
+  docEl("title").textContent = detail.title || detail.id;
+  const summaryEl = docEl("summary");
+  const summaryWrap = docEl("summary-wrap");
+  summaryEl.textContent = detail.summary || "";
+  summaryWrap.hidden = !detail.summary;
+  summaryWrap.open = false;
+  docEditor.value = detail.content || "";
+  docNote.value = "";
+  setDocDirty(false);
+  updateDocStats();
+  if (docViewMode === "diff") renderDocDiff();
+
+  const revs = detail.revisions || [];
+  const histWrap = docEl("history-wrap");
+  histWrap.hidden = !revs.length;
+  docEl("history-summary").textContent = `提交记录（${revs.length}）`;
+  const histList = docEl("history-list");
+  histList.replaceChildren(...revs.map(rev => {
+    const li = document.createElement("li");
+    li.className = "doc-history-item";
+    const info = document.createElement("div");
+    const [revLabel] = DOC_STATUS_LABELS[rev.status] || [rev.status];
+    info.textContent = `v${rev.version} · ${revLabel} · ${rev.created_at}` + (rev.note ? ` · ${rev.note}` : "");
+    const loadBtn = document.createElement("button");
+    loadBtn.type = "button";
+    loadBtn.textContent = "载入编辑框";
+    loadBtn.onclick = () => {
+      if (docDirty && !window.confirm("当前编辑框有未提交修改，确定载入 v" + rev.version + " 吗？")) return;
+      docEditor.value = rev.content || "";
+      setDocDirty(docEditor.value !== (activeDoc.content || ""));
+      updateDocStats();
+      setDocViewMode("edit");
+      setDocSaveStatus(`已载入 v${rev.version} 到编辑框，确认后点「提交修改」保存。`);
+    };
+    li.append(info, loadBtn);
+    return li;
+  }));
+}
+
+async function openDoc(docId) {
+  setDocSaveStatus("正在读取文稿…");
+  const detail = await request("/review/docs/" + docId);
+  renderDocDetail(detail);
+  setDocSaveStatus("");
+}
+
+async function loadDocs() {
+  const prevId = activeDoc?.id || docSelect.value;
+  docs = await request("/review/docs");
+  updateCounts();
+  if (!docs.length) {
+    activeDoc = null;
+    setDocDirty(false);
+    docEl("desk").hidden = true;
+    docEl("welcome").hidden = false;
+    docEl("welcome-title").textContent = "暂无待审文稿";
+    docEl("status").textContent = "台本、发布文案或方案送审后会出现在这里，可直接在网页上修改并提交。";
+    docEl("retry").textContent = "检查新文稿";
+    docEl("retry").hidden = false;
+    docEl("open-prompter").hidden = true;
+    return false;
+  }
+  docSelect.replaceChildren(...docs.map(item => {
+    const [label] = DOC_STATUS_LABELS[item.status] || [item.status];
+    return new Option(`[${item.kind}] ${item.title}（${label}）`, item.id);
+  }));
+  docEl("picker").hidden = docs.length < 2;
+  const targetId = docs.some(item => item.id === prevId) ? prevId : docs[0].id;
+  docSelect.value = targetId;
+  await openDoc(targetId);
+  docEl("welcome").hidden = true;
+  docEl("desk").hidden = false;
+  return true;
+}
+
+async function submitDoc(action) {
+  if (!activeDoc) return;
+  const content = docEditor.value;
+  if (!content || !content.trim()) {
+    setDocSaveStatus("正文不能为空。", "err");
+    return;
+  }
+  if (action === "approve" && !window.confirm("确认以当前正文定稿？提交后会同步保存到本地文件，台本将自动送进「我的提词器」。")) return;
+  const submitBtn = docEl("submit-btn");
+  const approveBtn = docEl("approve-btn");
+  const prompterBtn = docEl("prompter-btn");
+  submitBtn.disabled = true;
+  approveBtn.disabled = true;
+  prompterBtn.disabled = true;
+  setDocSaveStatus(action === "approve" ? "正在确认定稿…" : "正在提交修改…");
+  try {
+    const res = await request("/review/docs/" + activeDoc.id, {
+      action,
+      content,
+      note: docNote.value.trim(),
+      base_version: activeDoc.version,
+    });
+    if (res.prompter && res.prompter.text) {
+      syncLocalPrompter(res.prompter.text, res.prompter.title || activeDoc.title, res.prompter.updated_at || "");
+    }
+    const approvedTitle = activeDoc.title || activeDoc.id;
+    const approvedVer = res.doc?.version ?? activeDoc.version;
+    if (res.archived) {
+      await loadDocs();
+      if (!docs.length) {
+        docEl("welcome-title").textContent = "暂无待审文稿";
+        const syncMsg = res.synced ? "并已同步到本地文件" : "";
+        const prompterMsg = res.prompter ? "，台本已自动送进「我的提词器」" : "";
+        docEl("status").textContent = `《${approvedTitle}》已确认定稿（v${approvedVer}${syncMsg}${prompterMsg}）。`;
+        docEl("open-prompter").hidden = !res.prompter;
+      } else {
+        setDocSaveStatus(`上一份文稿已确认定稿并退出待审${res.prompter ? "，已自动送进「我的提词器」" : ""}。`, "ok");
+      }
+      return;
+    }
+    if (res.doc) renderDocDetail(res.doc);
+    docs = await request("/review/docs");
+    const keepId = activeDoc.id;
+    docSelect.replaceChildren(...docs.map(item => {
+      const [label] = DOC_STATUS_LABELS[item.status] || [item.status];
+      return new Option(`[${item.kind}] ${item.title}（${label}）`, item.id);
+    }));
+    docSelect.value = keepId;
+    updateCounts();
+    const syncMsg = res.synced ? "，已同步写入本地文件" : "";
+    const prompterMsg = res.prompter ? "，并已自动送进「我的提词器」" : "";
+    const actionMsg = action === "approve" ? "已确认定稿" : "修改已提交";
+    setDocSaveStatus(`${actionMsg}（v${activeDoc.version}${syncMsg}${prompterMsg}）`, "ok");
+  } catch (error) {
+    setDocSaveStatus(error.message, "err");
+  } finally {
+    submitBtn.disabled = false;
+    approveBtn.disabled = false;
+    prompterBtn.disabled = false;
+  }
+}
+
+async function sendToTeleprompter() {
+  const cleanText = extractSpokenText(docEditor.value || "");
+  if (!cleanText) {
+    setDocSaveStatus("当前正文没有可送进提词器的台词。", "err");
+    return;
+  }
+  const prompterBtn = docEl("prompter-btn");
+  prompterBtn.disabled = true;
+  setDocSaveStatus("正在送到提词器…");
+  try {
+    const title = activeDoc?.title || "";
+    const docId = activeDoc?.id || "";
+    let updatedAt = "";
+    try {
+      const res = await request("/review/teleprompter", { text: cleanText, title, doc_id: docId });
+      updatedAt = res?.prompter?.updated_at || "";
+    } catch (_) {}
+    syncLocalPrompter(cleanText, title, updatedAt);
+    setDocSaveStatus("已送进「我的提词器」。", "ok");
+    if (typeof switchPageTab === "function") switchPageTab("teleprompter");
+  } finally {
+    prompterBtn.disabled = false;
+  }
+}
+
+docEditor.addEventListener("input", () => {
+  setDocDirty(activeDoc ? docEditor.value !== (activeDoc.content || "") : true);
+  updateDocStats();
+});
+docEl("mode-edit").addEventListener("click", () => setDocViewMode("edit"));
+docEl("mode-diff").addEventListener("click", () => setDocViewMode("diff"));
+docEl("copy-btn").addEventListener("click", async () => {
+  const cleanText = extractSpokenText(docEditor.value || "") || (docEditor.value || "");
+  try {
+    await navigator.clipboard.writeText(cleanText);
+    setDocSaveStatus("已复制纯口播正文，可直接粘到提词器。", "ok");
+  } catch {
+    docEditor.select();
+    setDocSaveStatus("浏览器限制自动复制，已全选正文，按 Ctrl/Cmd+C 复制即可。");
+  }
+});
+docEl("prompter-btn").addEventListener("click", () => sendToTeleprompter());
+docEl("open-prompter").addEventListener("click", () => {
+  if (typeof switchPageTab === "function") switchPageTab("teleprompter");
+});
+docEl("reset-btn").addEventListener("click", () => {
+  if (!activeDoc) return;
+  if (!window.confirm("把编辑框恢复成最初的送审原稿？（需点「提交修改」才会保存）")) return;
+  docEditor.value = activeDoc.original_content || "";
+  setDocDirty(docEditor.value !== (activeDoc.content || ""));
+  updateDocStats();
+  if (docViewMode === "diff") renderDocDiff();
+  setDocSaveStatus("已还原送审原稿到编辑框。");
+});
+docSelect.addEventListener("change", () => {
+  if (docDirty && !window.confirm("当前文稿有未提交修改，切换会丢弃这些修改，确定切换？")) {
+    if (activeDoc) docSelect.value = activeDoc.id;
+    return;
+  }
+  openDoc(docSelect.value).catch(error => setDocSaveStatus(error.message, "err"));
+});
+docEl("submit-form").addEventListener("submit", event => {
+  event.preventDefault();
+  submitDoc("submit");
+});
+docEl("approve-btn").addEventListener("click", () => submitDoc("approve"));
+
+// ---- 审片逻辑（原样保留）----
 async function showNotes() {
   const id = active.id;
   const notes = await request("/review/notes/" + id);
@@ -1991,32 +2840,266 @@ get("note-form").addEventListener("submit", async event => {
   }
 });
 
-async function start() {
+async function loadVideos() {
+  // Backend /review/videos returns newest-first directly; always default to index 0 (latest).
   videos = await request("/review/videos");
+  updateCounts();
   if (!videos.length) {
-    get("status").textContent = "当前没有待看的预览。";
-    return;
+    get("desk").hidden = true;
+    get("welcome").hidden = false;
+    get("welcome-title").textContent = "暂无待审片段";
+    get("status").textContent = "新预览登记后会出现在这里，可边看边在时间点上留言。";
+    get("retry").textContent = "检查新版本";
+    get("retry").hidden = false;
+    return false;
   }
-  select.replaceChildren(...videos.map(video => new Option(video.stage, video.id)));
+  select.replaceChildren(...videos.map(video => new Option(`${video.id} · ${video.stage}`, video.id)));
+  select.selectedIndex = 0;
+  select.value = videos[0].id;
   get("picker").hidden = videos.length < 2;
   await openVersion();
-  get("status").hidden = true;
+  get("welcome").hidden = true;
   get("desk").hidden = false;
+  return true;
 }
 
-let opened = false;
-window.showReview = () => {
-  if (opened) return;
-  opened = true;
-  start().catch(error => {
-  opened = false;
-  get("status").textContent = error.message === "Failed to fetch"
-    ? "审片页暂时连不上，请稍后重试。" : error.message;
-});
+async function refreshDocs(force = false) {
+  if (force && docDirty && !window.confirm("当前文稿有未提交修改，刷新会覆盖编辑框，确定刷新？")) return;
+  docEl("retry").disabled = true;
+  try {
+    await loadDocs();
+  } catch (error) {
+    docEl("desk").hidden = true;
+    docEl("welcome").hidden = false;
+    docEl("welcome-title").textContent = "暂时打不开文稿审核台";
+    docEl("status").textContent = error?.message === "登录已过期，请重新登录看板。"
+      ? error.message : "待审文稿暂时读不到，请重试。";
+    docEl("retry").textContent = "重试";
+    docEl("retry").hidden = false;
+  } finally {
+    docEl("retry").disabled = false;
+  }
+}
+
+async function refreshVideos() {
+  get("retry").disabled = true;
+  try {
+    await loadVideos();
+  } catch (error) {
+    get("desk").hidden = true;
+    get("welcome").hidden = false;
+    get("welcome-title").textContent = "暂时打不开审片室";
+    get("status").textContent = error?.message === "登录已过期，请重新登录看板。"
+      ? error.message : "审片版本暂时读不到，请重试。";
+    get("retry").textContent = "重试";
+    get("retry").hidden = false;
+  } finally {
+    get("retry").disabled = false;
+  }
+}
+
+window.showReview = async (force = false) => {
+  if (loadingHub) return;
+  if (initialized && !force) return;
+  loadingHub = true;
+  hubRefreshBtn.disabled = true;
+  if (!initialized) {
+    docEl("welcome-title").textContent = "文稿审核台";
+    docEl("status").textContent = "正在检查待审文稿…";
+    get("welcome-title").textContent = "审片室";
+    get("status").textContent = "正在检查审片版本…";
+  }
+  try {
+    await Promise.allSettled([refreshDocs(force), refreshVideos()]);
+    if (!userPickedSub) {
+      if (docs.length > 0) switchSub("docs");
+      else if (videos.length > 0) switchSub("videos");
+      else switchSub("docs");
+    }
+    initialized = true;
+  } finally {
+    hubRefreshBtn.disabled = false;
+    loadingHub = false;
+  }
 };
+get("retry").addEventListener("click", () => refreshVideos());
+docEl("retry").addEventListener("click", () => refreshDocs(true));
+hubRefreshBtn.addEventListener("click", () => window.showReview(true));
 noteInput.addEventListener("focus", () => player.pause());
 })();
-const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops', 'review', 'teleprompter']);
+
+// ===== 只读意见箱 =====
+const suggestionElement = name => document.getElementById('suggestions-' + name);
+const suggestionText = value => mEsc(value)
+  .replace(/&lt;br\s*\/?&gt;/gi, '<br>')
+  .replace(/\x60([^\x60]+)\x60|\*\*([^*]+)\*\*/g, (_, code, bold) =>
+    code === undefined ? '<strong>' + bold + '</strong>' : '<code>' + code + '</code>');
+
+function suggestionCard(item, archived = false) {
+  return `<article class="card suggestion-card ${archived ? '' : 'suggestion-pending'}">
+    <div class="suggestion-meta">
+      <time datetime="${mEsc(item.date)}">${mEsc(item.date)}</time>
+      <strong>${mEsc(item.source)}</strong>
+    </div>
+    <p class="suggestion-proposal">${suggestionText(item.proposal)}</p>
+    ${item.target ? `<div class="suggestion-target"><strong>拟改位置</strong> · ${suggestionText(item.target)}</div>` : ''}
+    ${archived ? `<div class="suggestion-result"><strong>审定结果</strong> · ${suggestionText(item.result)}</div>` : ''}
+  </article>`;
+}
+
+function renderSuggestionBox({pending, archives}) {
+  suggestionElement('pending-section').hidden = false;
+  suggestionElement('archive-section').hidden = false;
+  suggestionElement('pending-count').textContent = pending ? pending.length + ' 条' : '';
+  suggestionElement('archive-count').textContent = archives
+    ? archives.reduce((total, month) => total + month.entries.length, 0) + ' 条' : '';
+  suggestionElement('pending').innerHTML = pending?.length
+    ? pending.map(item => suggestionCard(item)).join('')
+    : `<div class="card empty-msg">${pending ? '暂无待审建议' : '暂时读不到待审建议，请刷新重试。'}</div>`;
+  const archiveList = suggestionElement('archives');
+  const openMonths = new Set([...archiveList.querySelectorAll('details[open]')].map(group => group.dataset.month));
+  archiveList.innerHTML = archives?.length ? archives.map(month => `
+    <details class="suggestion-month" data-month="${mEsc(month.month)}" ${openMonths.has(month.month) ? 'open' : ''}>
+      <summary>${mEsc(month.month)}<span>${month.entries.length} 条</span></summary>
+      <div class="suggestions-list">${month.entries.map(item => suggestionCard(item, true)).join('')}</div>
+    </details>`).join('') : `<div class="card empty-msg">${archives ? '暂无已审归档' : '暂时读不到已审归档，请刷新重试。'}</div>`;
+}
+
+async function loadSuggestionBox() {
+  const button = suggestionElement('refresh');
+  if (button.disabled) return;
+  const status = suggestionElement('status');
+  button.disabled = true;
+  status.textContent = '正在读取意见箱…';
+  try {
+    const response = await fetch('/suggestion-box', {cache: 'no-store'});
+    if (response.redirected) {
+      status.textContent = '登录已过期，请重新登录看板。';
+      return;
+    }
+    if (!response.ok) throw new Error('Suggestion box unavailable');
+    renderSuggestionBox(await response.json());
+    status.textContent = '';
+  } catch {
+    status.textContent = '暂时连不上意见箱，请刷新重试。';
+  } finally {
+    button.disabled = false;
+  }
+}
+suggestionElement('refresh').addEventListener('click', loadSuggestionBox);
+
+function setupPageTabOrder(list) {
+  const storageKey = 'dashboard.pageTabOrder.v1';
+  const tabs = new Map(Array.from(list.children, tab => [tab.dataset.page, tab]));
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(saved)) {
+      for (const id of new Set([...saved, ...tabs.keys()])) {
+        if (tabs.has(id)) list.append(tabs.get(id));
+      }
+    }
+  } catch { /* Use the default order when storage is unavailable. */ }
+
+  const status = document.createElement('div');
+  status.className = 'page-tab-move-status';
+  status.setAttribute('role', 'status');
+  list.after(status);
+  let statusTimer;
+
+  function move(tab, target) {
+    const toRight = tab.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING;
+    list.insertBefore(tab, toRight ? target.nextSibling : target);
+    const position = Array.from(list.children).indexOf(tab) + 1;
+    status.textContent = tab.firstChild.textContent.trim() + ' 已移到第 ' + position + ' 位';
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => { status.textContent = ''; }, 1800);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(Array.from(list.children, el => el.dataset.page)));
+    } catch { /* The new order still applies to this page. */ }
+  }
+
+  let gesture = null;
+  let suppressClick = false;
+  function dropTarget(event) {
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.page-tab');
+    return target?.parentElement === list && target !== gesture.tab ? target : null;
+  }
+  function clearMarker() {
+    list.querySelector('.drop-before, .drop-after')?.classList.remove('drop-before', 'drop-after');
+  }
+  list.addEventListener('pointerdown', event => {
+    const tab = event.target.closest('.page-tab');
+    if (gesture || !tab || !event.isPrimary || event.button !== 0) return;
+    suppressClick = false;
+    gesture = {tab, id: event.pointerId, x: event.clientX, y: event.clientY, dragging: false};
+    tab.setPointerCapture(event.pointerId);
+  });
+  list.addEventListener('pointermove', event => {
+    if (!gesture || gesture.id !== event.pointerId) return;
+    if (!gesture.dragging && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) < 6) return;
+    if (!gesture.dragging) {
+      gesture.dragging = true;
+      const rect = gesture.tab.getBoundingClientRect();
+      const preview = document.createElement('span');
+      preview.className = 'page-tab page-tab-preview';
+      preview.setAttribute('aria-hidden', 'true');
+      for (const child of gesture.tab.childNodes) {
+        const copy = child.cloneNode(true);
+        if (copy.nodeType === Node.ELEMENT_NODE) copy.removeAttribute('id');
+        preview.append(copy);
+      }
+      preview.style.left = rect.left + 'px';
+      preview.style.top = rect.top + 'px';
+      document.body.append(preview);
+      gesture.preview = preview;
+      gesture.tab.classList.add('dragging');
+      status.textContent = '';
+    }
+    gesture.preview.style.transform = 'translate(' + (event.clientX - gesture.x) + 'px,' + (event.clientY - gesture.y) + 'px)';
+    clearMarker();
+    const target = dropTarget(event);
+    if (target) {
+      const follows = gesture.tab.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING;
+      target.classList.add(follows ? 'drop-after' : 'drop-before');
+    }
+  });
+  function finish(event) {
+    if (!gesture || gesture.id !== event.pointerId) return;
+    const {tab, dragging} = gesture;
+    const target = dragging && event.type === 'pointerup' && dropTarget(event);
+    gesture.preview?.remove();
+    gesture = null;
+    clearMarker();
+    tab.classList.remove('dragging');
+    suppressClick = dragging;
+    if (target) move(tab, target);
+  }
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    list.addEventListener(type, finish);
+  }
+  list.addEventListener('click', event => {
+    if (suppressClick && event.detail > 0) {
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      suppressClick = false;
+    }
+  }, true);
+  for (const tab of tabs.values()) tab.title = '拖到其他页卡上调整顺序，或按 Alt + 左右方向键移动';
+  list.addEventListener('keydown', event => {
+    if (!event.altKey || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    const tab = event.target.closest('.page-tab');
+    if (!tab) return;
+    event.preventDefault();
+    const target = event.key === 'ArrowLeft' ? tab.previousElementSibling : tab.nextElementSibling;
+    if (target) {
+      move(tab, target);
+      tab.focus();
+    }
+  });
+}
+setupPageTabOrder(document.getElementById('pageTabs'));
+
+const VALID_PAGE_TABS = new Set(['monitor', 'quota', 'projects', 'ops', 'review', 'teleprompter', 'suggestions']);
 let _activePageTab = 'monitor';
 const prompterFrame = document.getElementById('prompter-frame');
 window.addEventListener('message', event => {
@@ -2030,7 +3113,7 @@ function switchPageTab(pageName, opts) {
     document.getElementById('page-teleprompter').classList.remove('reading');
     prompterFrame.contentWindow.postMessage('prompter-leave', location.origin);
   }
-  if (target === 'teleprompter' && !prompterFrame.hasAttribute('src')) prompterFrame.src = '/teleprompter/index.html?v=4';
+  if (target === 'teleprompter' && !prompterFrame.hasAttribute('src')) prompterFrame.src = '/teleprompter/index.html?v=6';
   _activePageTab = target;
   document.querySelectorAll('#pageTabs .page-tab').forEach(btn => {
     const on = btn.dataset.page === target;
@@ -2047,8 +3130,10 @@ function switchPageTab(pageName, opts) {
       try { history.replaceState(null, '', nextHash); } catch (_) { window.location.hash = nextHash; }
     }
   }
+  if (target === 'quota') fetchProviderQuotas();
   if (target === 'review') window.showReview();
   else document.getElementById('review-video').pause();
+  if (target === 'suggestions') loadSuggestionBox();
   if (target === 'projects' && !_projectsData) {
     fetchProjectsStatus();
   }
@@ -2133,8 +3218,8 @@ function renderProjects() {
   if (pr && pr.available) {
     const pc = pendingRulesCount;
     summaryParts.push(pc > 0
-      ? `<span style="color:var(--yellow);font-weight:600">📝 待审规则 ${mEsc(pc)} 条</span>`
-      : `📝 待审规则 0 条`);
+      ? `<a href="#suggestions" style="color:var(--yellow);font-weight:600">📝 待审规则 ${mEsc(pc)} 条</a>`
+      : `<a href="#suggestions" style="color:inherit">📝 待审规则 0 条</a>`);
   }
   const offlineRoots = (Array.isArray(d.roots) ? d.roots : []).filter(r => r && r.available === false);
   if (offlineRoots.length > 0) {
@@ -2214,13 +3299,17 @@ if (VALID_PAGE_TABS.has(window.location.hash.slice(1))) {
 fetchAgentStatus();
 setInterval(fetchAgentStatus, STATUS_INTERVAL_MS);
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) fetchAgentStatus();
+  if (!document.hidden) {
+    fetchAgentStatus();
+    if (_activePageTab === 'quota') fetchProviderQuotas();
+  }
 });
 fetchSystemTasks();
 setInterval(fetchSystemTasks, 15000);
 
 refresh();
 setInterval(refresh, REFRESH_MS);
+setInterval(fetchProviderQuotas, 15000);
 setInterval(fetchHealth, 30000);  // 系统健康每30秒刷新
 setInterval(fetchEmailStatus, 120000);  // 邮箱状态每2分钟刷新
 setInterval(fetchProjectsStatus, 120000);  // 活跃项目扫盘每2分钟刷新

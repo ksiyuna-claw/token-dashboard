@@ -34,8 +34,8 @@ export function alignSpeech(text, cursor, transcript, final = false) {
     // A short closing line such as “谢谢” can complete a take once the recognizer commits it.
     return final && heard && text.slice(cursor) === heard ? text.length : cursor;
   }
-  const start = Math.max(0, cursor - 48);
-  const near = text.slice(start, cursor + 110);
+  const start = Math.max(0, cursor - 180);
+  const near = text.slice(start, cursor + 320);
   let bestEnd = cursor;
   let bestScore = 0;
   for (const size of new Set([heard.length, Math.min(heard.length, 12), Math.min(heard.length, 6)])) {
@@ -52,17 +52,23 @@ export function alignSpeech(text, cursor, transcript, final = false) {
       [row, next] = [next, row];
     }
     for (let j = 1; j <= near.length; j++) {
-      if (near[j - 1] !== suffix[size - 1] || row[j] > Math.floor(size / 4)) continue;
+      if ((near[j - 1] !== suffix[size - 1] && (!final || size < 9)) || row[j] > Math.floor(size / 3)) continue;
       const end = start + j;
       const gap = Math.max(0, end - size - cursor);
       const evidence = size - 2.6 * row[j];
-      if ((gap > 4 && evidence < 5) || (gap > 20 && evidence < 7) || (gap > 55 && evidence < 10)) continue;
-      const score = evidence - gap * .085 - Math.max(0, cursor - end) * .13;
+      if ((gap > 4 && evidence < 5) || (gap > 20 && evidence < 7) || (gap > 55 && evidence < 8)) continue;
+      // Rewinding needs a committed phrase clearly behind the reader. A repeated
+      // just-finished line or a shifting partial must not pull the text back.
+      const behind = Math.max(0, cursor - end);
+      if (behind && (!final || behind < 7 || evidence < 7)) continue;
+      const distance = gap + behind;
+      if (distance > 150 && evidence < 9) continue;
+      const score = evidence - Math.log2(1 + distance) * .42;
       if (score > bestScore || (score === bestScore && Math.abs(end - cursor) < Math.abs(bestEnd - cursor))) {
         bestScore = score;
         bestEnd = end;
       }
     }
   }
-  return Math.max(cursor, bestEnd);
+  return bestEnd;
 }

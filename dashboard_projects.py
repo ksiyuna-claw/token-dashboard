@@ -5,6 +5,7 @@ import re
 import time
 
 from dashboard_quota import load_project_config
+from dashboard_suggestions import DEFAULT_PENDING_RULES_PATH, read_pending_rules
 
 STATUS_FILENAME = '项目状态.md'
 MAX_FILE_BYTES = 256 * 1024
@@ -13,8 +14,6 @@ DEFAULT_SCAN_ROOTS = [
     {'label': 'ZHITAI', 'path': '/Volumes/ZHITAI/codex_project'},
     {'label': 'OpenClaw', 'path': os.path.expanduser('~/.openclaw/workspace/ai_workspace/projects')},
 ]
-DEFAULT_PENDING_RULES_PATH = '/Volumes/ZHITAI/codex_project/虾厂共同记忆/待审规则建议.md'
-
 EXCLUDED_DIR_NAMES = {
     'tmp',
     'TMP',
@@ -23,6 +22,7 @@ EXCLUDED_DIR_NAMES = {
     'node_modules',
     '__pycache__',
     '虾厂共同记忆',
+    '虾厂意见箱',
 }
 FORBIDDEN_PATH_SUBSTRINGS = ('workspace-xiaohexia',)
 STATUS_ORDER = {
@@ -346,33 +346,13 @@ def parse_project_status_markdown(text, dir_name, source_label, mtime_ms=None):
 
 
 def count_pending_rules(rules_path=DEFAULT_PENDING_RULES_PATH):
-    """Read shared 待审规则建议.md and count pending rule rows (excluding example rows)."""
-    if not rules_path or any(sub in rules_path for sub in FORBIDDEN_PATH_SUBSTRINGS):
+    """Count pending entries in the same source used by the suggestion box."""
+    if not rules_path:
         return {'available': False, 'pendingCount': 0}
     try:
-        if not os.path.isfile(rules_path):
-            return {'available': False, 'pendingCount': 0}
-        with open(rules_path, 'rb') as f:
-            raw = f.read(MAX_FILE_BYTES).decode('utf-8', errors='replace')
-    except OSError:
+        count = len(read_pending_rules(rules_path))
+    except (OSError, UnicodeError):
         return {'available': False, 'pendingCount': 0}
-
-    count = 0
-    for line in raw.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith('|'):
-            continue
-        cells = [c.strip() for c in stripped.strip('|').split('|')]
-        non_empty = [c for c in cells if c]
-        if not non_empty:
-            continue
-        if all(set(c) <= set('-: ') for c in non_empty):
-            continue
-        last_cell = non_empty[-1]
-        if last_cell == '状态' or '示例' in last_cell or '示例' in stripped:
-            continue
-        if '待审' in last_cell:
-            count += 1
     return {'available': True, 'pendingCount': count}
 
 
