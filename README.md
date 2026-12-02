@@ -94,7 +94,7 @@ token_snapshot.json        ← 快照缓存（scripts/目录，断电恢复用�
 
 - 服务由 launchd 管理：`launchctl print gui/$(id -u)/com.openclaw.token-dashboard`
 - 重启服务：`launchctl kickstart -k gui/$(id -u)/com.openclaw.token-dashboard`
-- 日常运维操作/排障：见运维SOP（虾厂工作手册 → references/运维/Token看板系统运维_SOP.md）
+- 日常运维操作/排障：见运维SOP（虾厂工作手册 → references/运维/Token看板系统运维.md）
 
 ## Provider 踩坑记录
 

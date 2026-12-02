@@ -22,8 +22,8 @@
 1. **每次新对话开工先读**：
    - 本目录 `项目状态.md`（当前进度、切换点与交接回执）
    - 本目录 `README.md`（产品第一信息源，包含功能全景与架构）
-   - [Token看板系统运维_SOP.md](file:///Users/kuangsiyu/.agents/skills/虾厂工作手册/references/运维/Token看板系统运维_SOP.md)（操作面与排障）
-2. **文档双同步规矩**：改动功能、页面区块、服务路径或启动配置当天，必须同步更新 `README.md`（功能全景）、`Token看板系统运维_SOP.md`（操作面）及 `CHANGELOG.md`。
+   - [Token看板系统运维.md](file:///Users/kuangsiyu/.agents/skills/虾厂工作手册/references/运维/Token看板系统运维.md)（操作面与排障）
+2. **文档双同步规矩**：改动功能、页面区块、服务路径或启动配置当天，必须同步更新 `README.md`（功能全景）、`Token看板系统运维.md`（操作面）及 `CHANGELOG.md`。
 3. **后台设施变更申请制**：修改 `~/Library/LaunchAgents/com.openclaw.token-dashboard.plist`、系统 `crontab`、端口或隧道配置前，必须先向匡书记申请批准；改完代码后跑通 `unittest` 全量单测并用内置浏览器实测 `http://127.0.0.1:18888/`。
 4. **临时文件约定**：本目录独用临时文件放 `/Volumes/ZHITAI/codex_project/token-dashboard/tmp/`（全厂统一小写 `tmp/`，默认按文件级 >7 天由每日 06:55 清理脚本自动清理，仅豁免 `.keep` 与未放 `.cleanup-ready` 的 `rollback/`；正式资料与运行依赖严禁放入）。
 5. **「收工 / 落盘」与「虾厂意见箱」分工约定**：匡书记说「收工」或「落盘」时，按 [共同记忆与收工落盘规范.md](file:///Users/kuangsiyu/.agents/skills/虾厂工作手册/references/通用/共同记忆与收工落盘规范.md) 更新本目录 `项目状态.md` 并把只属于看板自身的局部经验按需沉淀到看板文档（不写意见箱）；仅当匡书记说「记规则提案 / 写规则提案 / 记规则提议 / 投意见箱」且内容属**全厂相关、可跨端复用**的规则建议时，向 `/Volumes/ZHITAI/codex_project/虾厂意见箱/待审规则建议.md` 追加一行（状态只填「待审」、不预设写入人）。
