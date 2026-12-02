@@ -43,7 +43,7 @@ async def quota_page(providers, quotas, cron_payload=None, refresh_handler=None,
                         payload = refresh_handler() if refresh_handler and not url.query else quotas.get('antigravity', {})
                         await route.fulfill(json=payload)
                 elif url.path.startswith('/quota/'):
-                    pid = url.path[len('/quota/'):]
+                    pid = url.path[len('/quota/'):].removesuffix('/refresh')
                     if quota_handler:
                         await quota_handler(route, pid, url.query)
                     else:
@@ -106,6 +106,53 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             await ag.locator('.quota-move').click()
             self.assertEqual(await grid.locator('.card').first.get_attribute('data-provider-card'), 'antigravity')
             self.assertEqual((await ag.bounding_box())['width'], (await codex.bounding_box())['width'])
+
+    async def test_flow_keeps_balance_and_success_time_on_failure(self):
+        provider = dict(id='google_flow', label='Google Flow', baseUrl='https://flow.google.com/', quotaType='google_flow_credits', refreshMode='manual')
+        payload = {'credits': 4321, 'quotaFetchedAt': 1700000000000}
+        async with quota_page([provider], {'google_flow': payload}) as page:
+            await page.locator('[data-page="quota"]').click()
+            card = page.locator('[data-provider-card="google_flow"]')
+            await card.get_by_text('4,321 点').wait_for()
+            when = await card.get_by_role('status').inner_text()
+            self.assertIn('最近成功读取', when)
+            payload.update(cached=True, refreshError='刷新失败 · Flow 账号已退出')
+            await card.get_by_role('button', name='刷新 Google Flow').click()
+            await card.get_by_text('刷新失败', exact=False).wait_for()
+            self.assertIn(when, await card.get_by_role('status').inner_text())
+            self.assertTrue(await card.get_by_text('4,321 点').is_visible())
+
+    async def test_manual_group_does_not_poll_or_retry_after_failed_click(self):
+        providers = [dict(id='google_flow', label='Google Flow', baseUrl='', quotaType='google_flow_credits',
+                          refreshMode='manual'),
+                     dict(id='auto', label='API', baseUrl='', quotaType='tikhub_balance', refreshMode='auto')]
+        calls = Counter()
+
+        async def handle(route, pid, query):
+            calls[(pid, route.request.method)] += 1
+            if pid == 'auto':
+                await route.fulfill(json={'balance': 2})
+            elif route.request.method == 'GET':
+                await route.fulfill(json={'noSnapshot': True})
+            else:
+                await route.fulfill(json={'error': '刷新失败'}, status=502)
+
+        async with quota_page(providers, {}, quota_handler=handle, use_clock=True) as page:
+            await page.locator('[data-page="quota"]').click()
+            card = page.locator('[data-provider-card="google_flow"]')
+            await card.get_by_text('暂无上次读数', exact=False).wait_for()
+            self.assertIn('需手动刷新', await card.inner_text())
+            self.assertEqual(await page.locator('#providerGrid h3').all_text_contents(), ['自动刷新', '手动刷新'])
+            await page.clock.fast_forward(305000)
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls[('google_flow', 'GET')], 1)
+            self.assertEqual(calls[('google_flow', 'POST')], 0)
+            await card.get_by_role('button', name='刷新 Google Flow').click()
+            await card.get_by_text('刷新失败').wait_for()
+            await page.clock.fast_forward(305000)
+            await page.evaluate('fetchProviderQuotas()')
+            self.assertEqual(calls[('google_flow', 'POST')], 1)
+            self.assertGreaterEqual(calls[('auto', 'GET')], 2)
 
     async def test_kimi_empty_and_ratio_quota_on_refresh(self):
         providers = [dict(id='kimi', label='Kimi', baseUrl='https://api.kimi.com', quotaType='kimi_coding_plan')]

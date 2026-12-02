@@ -21,6 +21,15 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlencode
 
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+
+from dashboard_flow import FLOW_URL, read_flow_credits
+
+MANUAL_QUOTA_IDS = frozenset({'google_flow', 'google_billing', 'tencent_billing', 'kimi'})
+_manual_locks = {pid: threading.Lock() for pid in MANUAL_QUOTA_IDS}
+_manual_last_attempt = {}
+
 QUOTA_CACHE_TTL = 60
 GCP_BILLING_CACHE_TTL = 600
 GCP_BILLING_DEFAULT_DATASET = 'billing_export'
@@ -223,6 +232,13 @@ def get_providers(
                 'quotaType': 'tencent_billing',
                 'secretId': tc_sid,
                 'secretKey': tc_skey,
+            })
+
+        flow_account = proj_cfg.get('google_flow_account')
+        if isinstance(flow_account, str) and '@' in flow_account:
+            result.append({
+                'id': 'google_flow', 'label': 'Google Flow', 'baseUrl': FLOW_URL,
+                'quotaType': 'google_flow_credits', 'account': flow_account,
             })
 
         rp_key = proj_cfg.get('runpod_key', '')
@@ -1083,12 +1099,72 @@ def fetch_tencent_billing(
     return cache.get_or_fetch(provider_id, _fetch, timeout_label='腾讯云计费 API', force=force)
 
 
+def _manual_snapshot(provider, directory, force, fetch_live):
+    pid = provider['id']
+    path = Path(directory) / f'{pid}_quota.json'
+    # Keep the owner and filename compatible with existing Google Flow snapshots.
+    identity = (provider.get('account', '').strip().lower() or provider.get('secretId')
+                or (provider.get('saPath', '') + ':' + provider.get('dataset', '') if provider.get('saPath') else '')
+                or provider.get('apiKey', ''))
+    owner = hashlib.sha256(identity.encode()).hexdigest()
+
+    def read_saved():
+        try:
+            saved = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(saved, dict) or saved.pop('owner', None) != owner:
+            return {}
+        if pid == 'google_flow' and 'quotaFetchedAt' in saved:
+            if type(saved.get('credits')) is not int or saved['credits'] < 0:
+                return {}
+        return saved
+
+    if not force:
+        return 200, read_saved() or {'noSnapshot': True}
+
+    with _manual_locks[pid]:
+        saved = read_saved()
+        recent = _manual_last_attempt.get((path, owner), 0)
+        if saved and time.monotonic() - recent < 3:
+            return 200, saved
+        try:
+            code, data = fetch_live(owner)
+            if code != 200 or data.get('error') or data.get('cached'):
+                raise ValueError(data.get('refreshError') or data.get('error') or '供应商暂不可用')
+        except (ValueError, OSError) as exc:
+            data = dict(saved or {'noSnapshot': True}, refreshError='刷新失败 · ' + str(exc))
+        try:
+            with NamedTemporaryFile(mode='w', dir=path.parent, delete=False) as tmp:
+                try:
+                    json.dump(dict(data, owner=owner), tmp)
+                    tmp.flush()
+                    os.replace(tmp.name, path)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+        except OSError:
+            return 502, {'error': '无法保存额度读数，请检查数据目录'}
+        _manual_last_attempt[(path, owner)] = time.monotonic()
+        return 200, data
+
+
 def fetch_quota(provider, antigravity_snapshot_path, codex_auth_path=None, cache=_DEFAULT_CACHE, *, force=False):
+    if provider['id'] in MANUAL_QUOTA_IDS:
+        return _manual_snapshot(provider, os.path.dirname(antigravity_snapshot_path), force,
+                                lambda owner: _fetch_live_quota(provider, antigravity_snapshot_path, codex_auth_path,
+                                                                cache, force=True, cache_key=owner))
+    return _fetch_live_quota(provider, antigravity_snapshot_path, codex_auth_path, cache, force=force)
+
+
+def _fetch_live_quota(provider, antigravity_snapshot_path, codex_auth_path, cache, *, force, cache_key=None):
     """Dispatch quota query by provider quotaType."""
     qtype = provider.get('quotaType')
-    pid = provider.get('id')
+    pid = provider['id'] if cache_key is None else provider['id'] + ':' + cache_key
     if qtype == 'antigravity_quota':
         return fetch_antigravity(antigravity_snapshot_path)
+    if qtype == 'google_flow_credits':
+        credits, stamp = read_flow_credits(provider['account'].strip().lower())
+        return 200, {'credits': credits, 'quotaFetchedAt': stamp}
     if qtype == 'gcp_billing':
         return fetch_gcp_billing(
             provider['saPath'],

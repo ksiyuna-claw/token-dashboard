@@ -14,6 +14,9 @@
   .section { margin-bottom: 28px; }
   .section-title { font-size: 14px; color: var(--dim); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 12px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
   .provider-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
+  .quota-group-title { grid-column: 1 / -1; flex: 0 0 100%; margin: 4px 0 0; font-size: 15px; }
+  .quota-group-title.manual { margin-top: 14px; }
+  .quota-policy { display: block; color: var(--dim); font-size: 11px; margin: 3px 0 7px; }
   .provider-grid > .card { grid-column: span 4; min-width: 0; }
   .provider-grid > .card.card-wide { grid-column: span 8; }
   .provider-grid > .card.card-half { grid-column: span 6; }
@@ -414,7 +417,7 @@
 <div class="header">
   <h1>🦐 虾厂 Token 看板</h1>
   <div class="meta">
-    <div><span id="lastUpdate">加载中...</span> · 额度数据每5分钟刷新 · 虾厂状态每15秒刷新 · <a href="/cron" style="color:var(--blue);text-decoration:none;border:1px solid var(--border);padding:2px 8px;border-radius:4px;font-size:12px">📋 定时任务总览</a></div>
+    <div><span id="lastUpdate">加载中...</span> · 额度卡按组自动或手动刷新 · 虾厂状态每15秒刷新 · <a href="/cron" style="color:var(--blue);text-decoration:none;border:1px solid var(--border);padding:2px 8px;border-radius:4px;font-size:12px">📋 定时任务总览</a></div>
     <div style="font-size:11px;color:var(--green);margin-top:2px" id="statusUpdate">状态更新中...</div>
   </div>
 </div>
@@ -621,7 +624,7 @@
   <tr><td>📊 运营监控</td><td>每15秒</td><td>虾厂工作状态轮询（不消耗token）</td></tr>
   <tr><td>📊 运营监控</td><td>每30秒</td><td>系统健康（含 ZHITAI 外置盘）数据轮询</td></tr>
   <tr><td>📊 运营监控</td><td>每2分钟 / 失败15秒重试</td><td>邮箱监控状态轮询（保留上次正常显示）</td></tr>
-  <tr><td>💳 额度与费用</td><td>每5分钟 + 手动刷新</td><td>逐卡更新，最多同时查询 3 张。单卡失败时保留旧数据并单独重试</td></tr>
+  <tr><td>💳 额度与费用</td><td>自动组约 5 分钟，手动组按需刷新</td><td>逐卡更新，最多同时查询 3 张。保留上次成功结果，只有自动组会自动重试</td></tr>
   <tr><td>📂 活跃项目</td><td>每2分钟 + 手动扫盘</td><td>活跃项目 项目状态.md 只读扫盘（支持 ?refresh=1 即时重扫）</td></tr>
   <tr><td>⚙️ 运维与任务</td><td>每5分钟 / 每15秒</td><td>定时任务四层（5分钟）+ 系统任务进程（15秒）</td></tr>
   </tbody></table></div></div>
@@ -1031,7 +1034,7 @@ function renderProviderQuota(p, j, qCls) {
     addLegacy(j.limits?.[0]?.detail, 3);
     addLegacy(j.usage, 6);
     if (limits.length) return renderQuotaCard(p.label, subtitle, limits);
-    const empty = Object.keys(j).every(key => ['quotaFetchedAt', 'cached', 'usages'].includes(key))
+    const empty = Object.keys(j).every(key => ['quotaFetchedAt', 'cached', 'refreshError', 'usages'].includes(key))
       && (j.usages === undefined || (j.usages && typeof j.usages === 'object'
         && !Array.isArray(j.usages) && !Object.keys(j.usages).length));
     if (empty) return renderQuotaCard(p.label, subtitle, [], {
@@ -1122,7 +1125,7 @@ function renderProviderQuota(p, j, qCls) {
         const detailLine = prodStr ? (billLine + '（' + prodStr + '）') : billLine;
         const balTag = oweCny > 0
           ? '<span class="tag tag-red">已欠费 ¥' + mEsc(oweCny.toFixed(2)) + '</span>'
-          : '<span class="tag tag-green">余额实时</span>';
+          : '<span class="tag tag-green">' + (p.refreshMode === 'manual' ? '查询时余额' : '余额实时') + '</span>';
         return '<div class="card' + clsAttr + '" data-provider-card="tencent_billing">' +
           '<div class="provider-name">' + mEsc(p.label) + '</div>' +
           '<div class="provider-sub">' + mEsc(subLabel) + '</div>' +
@@ -1171,6 +1174,14 @@ function renderProviderQuota(p, j, qCls) {
     } else {
       return renderNoQuota(p.label, host, 'API返回异常', { extraClass: qCls });
     }
+  } else if (p.quotaType === 'google_flow_credits') {
+    if (!Number.isSafeInteger(j.credits) || j.credits < 0 || !(j.quotaFetchedAt > 0)) {
+      return renderNoQuota(p.label, host, '未读到有效点数', { extraClass: qCls });
+    }
+    return '<div class="card' + clsAttr + '"><div class="provider-name">' + mEsc(p.label) +
+      '</div><div class="provider-sub">Flow 账号点数</div>' +
+      '<div class="quota-row"><span class="label">可用积分</span><strong class="value">' +
+      j.credits.toLocaleString('zh-CN') + ' 点</strong></div></div>';
   } else if (p.quotaType === 'tikhub_balance') {
     if (j.balance !== undefined) {
       const bal = parseFloat(j.balance);
@@ -1302,6 +1313,12 @@ function paintQuotaCard(state) {
   }
   button.addEventListener('click', () => queueQuotaCheck(state, true));
   head.append(button);
+  if (provider.refreshMode === 'manual') {
+    const label = document.createElement('span');
+    label.className = 'quota-policy';
+    label.textContent = '不会自动刷新 · 需手动刷新';
+    head.after(label);
+  }
   const status = document.createElement('div');
   status.className = 'card-refresh-hint';
   status.setAttribute('role', 'status');
@@ -1317,10 +1334,12 @@ function updateQuotaCardStatus(state) {
   const status = card.querySelector('.card-refresh-hint');
   status.style.color = failure ? 'var(--yellow)' : '';
   if (!state.hasResult) {
-    card.querySelector('.no-quota').textContent = pending ? '正在查询…' : '暂无额度数据';
+    const empty = state.provider.refreshMode === 'manual' ? '暂无上次读数，点「刷新」查询' : '暂无额度数据';
+    card.querySelector('.no-quota').textContent = pending ? '正在查询…' : empty;
   }
   const timeLabel = state.provider.id === 'antigravity' ? '同步于 ' : '查询于 ';
-  const time = checkedAt ? (failure ? '上次数据 ' : timeLabel) + quotaTimestamp(checkedAt) : '';
+  const prefix = state.provider.refreshMode === 'manual' || state.provider.id === 'google_flow' ? '最近成功读取 ' : failure ? '上次数据 ' : timeLabel;
+  const time = checkedAt ? prefix + quotaTimestamp(checkedAt) : '';
   status.textContent = [failure, note, time].filter(Boolean).join(' · ');
 }
 
@@ -1363,12 +1382,19 @@ function drainQuotaQueue() {
 async function loadQuotaCard(state, manual) {
   const { provider } = state;
   const isAgy = provider.id === 'antigravity';
+  const manualOnly = provider.refreshMode === 'manual';
   state.note = '';
   try {
     const path = '/quota/' + encodeURIComponent(provider.id);
-    const j = await (isAgy
+    const j = await (manualOnly
+      ? requestQuotaJson(path + (manual ? '/refresh' : ''), manual ? { method: 'POST' } : {})
+      : isAgy
       ? requestQuotaJson(path + '/refresh' + (manual ? '' : '?mode=auto'), { method: 'POST' })
       : requestQuotaJson(path + (manual || state.failure ? '?refresh=1' : '')));
+    if (manualOnly && j.noSnapshot) {
+      state.failure = j.refreshError || '';
+      return;
+    }
     const stampedAt = isAgy ? j.updatedAt : j.quotaFetchedAt;
     const card = quotaElement(renderProviderQuota(provider, j, state.layout));
     if (!card || (card.querySelector('.no-quota') && !(isAgy && j.available === false))) {
@@ -1400,6 +1426,8 @@ async function loadQuotaCard(state, manual) {
     const delay = Math.min(QUOTA_INTERVAL_MS, 15000 * 2 ** Math.min(5, state.failures - 1));
     const loginExpired = state.failure.startsWith('登录已过期');
     state.nextCheck = Date.now() + (loginExpired ? QUOTA_INTERVAL_MS : delay);
+  } finally {
+    if (manualOnly) state.nextCheck = Infinity;
   }
   updateQuotaPageBadge();
 }
@@ -1422,9 +1450,22 @@ function setQuotaWidth(card, layout) {
   if (layout) card.classList.add(layout);
 }
 
+function isManualCard(id) {
+  return quotaCards.get(id).provider.refreshMode === 'manual';
+}
+
+const groupTitles = ['自动刷新', '手动刷新'].map((title, index) => {
+  const heading = document.createElement('h3');
+  heading.className = 'quota-group-title' + (index ? ' manual' : '');
+  heading.textContent = title;
+  return heading;
+});
+
 function applyQuotaOrder() {
   const order = savedOrder.filter(id => quotaCards.has(id));
   for (const {id} of quotaSlots) if (!order.includes(id)) order.push(id);
+  order.sort((a, b) => Number(isManualCard(a)) - Number(isManualCard(b)));
+  groupTitles.forEach(heading => heading.remove());
   const layouts = quotaSlots.map(slot => slot.layout);
   const defaultWide = layouts.indexOf('card-wide');
   const currentWide = order.indexOf('antigravity');
@@ -1439,6 +1480,9 @@ function applyQuotaOrder() {
     state.layout = layouts[index];
     setQuotaWidth(state.card, state.layout);
     state.card.querySelector('.quota-move').setAttribute('aria-pressed', String(id === selectedQuotaId));
+    if (index === 0 || isManualCard(order[index - 1]) !== isManualCard(id)) {
+      quotaGrid.append(groupTitles[Number(isManualCard(id))]);
+    }
     quotaGrid.append(state.card);
   });
   resetOrderButton.hidden = order.every((id, i) => quotaSlots[i].id === id);
@@ -1453,8 +1497,12 @@ function saveQuotaOrder(order) {
 
 function swapQuotaCards(first, second) {
   if (first === second || !quotaCards.has(first) || !quotaCards.has(second)) return;
+  if (isManualCard(first) !== isManualCard(second)) {
+    moveStatus.textContent = '请选择同一刷新分组内的卡片换位';
+    return;
+  }
   selectedQuotaId = null;
-  const order = Array.from(quotaGrid.children, card => card.dataset.providerCard);
+  const order = Array.from(quotaGrid.querySelectorAll('[data-provider-card]'), card => card.dataset.providerCard);
   moveStatus.textContent = quotaCards.get(first).provider.label + ' 与 ' + quotaCards.get(second).provider.label + ' 已换位';
   saveQuotaOrder(order.map(id => id === first ? second : id === second ? first : id));
   quotaCards.get(first).card.querySelector('.quota-move').focus({preventScroll: true});
@@ -1467,7 +1515,7 @@ quotaGrid.addEventListener('click', event => {
   if (selectedQuotaId && selectedQuotaId !== id) return swapQuotaCards(selectedQuotaId, id);
   selectedQuotaId = selectedQuotaId ? null : id;
   handle.setAttribute('aria-pressed', String(Boolean(selectedQuotaId)));
-  moveStatus.textContent = selectedQuotaId ? '请选择要交换的另一张卡片' : '';
+  moveStatus.textContent = selectedQuotaId ? '请选择同组中要交换的另一张卡片' : '';
 });
 quotaGrid.addEventListener('dragstart', event => {
   const handle = event.target.closest('.quota-move');
@@ -1481,7 +1529,8 @@ quotaGrid.addEventListener('dragstart', event => {
 quotaGrid.addEventListener('dragover', event => {
   const target = event.target.closest('[data-provider-card]');
   quotaGrid.querySelector('.swap-target')?.classList.remove('swap-target');
-  if (!draggedQuotaId || !target || target.dataset.providerCard === draggedQuotaId) return;
+  if (!draggedQuotaId || !target || target.dataset.providerCard === draggedQuotaId ||
+      isManualCard(draggedQuotaId) !== isManualCard(target.dataset.providerCard)) return;
   event.preventDefault();
   target.classList.add('swap-target');
 });
@@ -1514,8 +1563,14 @@ function reconcileQuotaCards(providers) {
     providers = providers.flatMap(p => p === kimi ? billing
       : p.id === 'google_billing' ? [kimi] : p.id === 'tencent_billing' ? [] : [p]);
   }
-  const bottomRow = [billingFirst ? 'kimi' : 'google_billing', 'runpod', 'tikhub', 'deepseek'];
-  const useQuarterRow = !hasBothCloud && bottomRow.every(id => ids.has(id));
+  providers.sort((a, b) => Number(a.refreshMode === 'manual') - Number(b.refreshMode === 'manual'));
+  const manualCount = providers.filter(p => p.refreshMode === 'manual').length;
+  const automatic = providers.filter(p => p.refreshMode !== 'manual');
+  const autoColumns = automatic.length + Number(ids.has('antigravity'));
+  const lastPair = autoColumns % 3 === 2 ? automatic.slice(-2) : [];
+  const flowRow = hasBothCloud && ids.has('google_flow');
+  const bottomRow = [flowRow ? 'google_flow' : billingFirst ? 'kimi' : 'google_billing', 'runpod', 'tikhub', 'deepseek'];
+  const useQuarterRow = (flowRow || !hasBothCloud) && bottomRow.every(id => ids.has(id));
   for (const [id, state] of quotaCards) {
     if (ids.has(id)) continue;
     state.card.remove();
@@ -1526,6 +1581,9 @@ function reconcileQuotaCards(providers) {
   for (const provider of providers) {
     const id = provider.id;
     const layout = id === 'antigravity' ? 'card-wide'
+      : provider.refreshMode === 'manual' ? 'card-half'
+      : manualCount && lastPair.includes(provider) && !lastPair.some(p => p.id === 'antigravity') ? 'card-half'
+      : manualCount ? ''
       : hasBothCloud && ['google_billing', 'tencent_billing'].includes(id) ? 'card-half'
       : useQuarterRow && bottomRow.includes(id) ? 'card-quarter' : '';
     let state = quotaCards.get(id);
@@ -1561,6 +1619,7 @@ async function fetchProviderQuotas() {
   await quotaListPending;
   if (!quotaPageVisible()) return;
   await Promise.all([...quotaCards.values()].filter(state => Date.now() >= state.nextCheck)
+    .sort((a, b) => Number(b.provider.refreshMode === 'manual') - Number(a.provider.refreshMode === 'manual'))
     .map(state => queueQuotaCheck(state)));
 }
 

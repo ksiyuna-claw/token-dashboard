@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """虾厂 Token 看板 HTTP 服务"""
+import re
 import http.server, json, subprocess, os, time, urllib.request, urllib.error, threading, uuid, logging, logging.handlers, gc, resource, functools, plistlib, hmac, hashlib, base64, sqlite3, shutil  # B7(2026-09-11): sqlite3提模块级，原函数内重复import在循环调用下纯浪费；shutil(2026-11-11): 磁盘口径修正用
 from urllib.parse import unquote, parse_qs, urlsplit
 
@@ -46,6 +47,7 @@ from dashboard_quota import (
     PROVIDER_QUOTA_API,
     PROVIDER_LABELS,
     HIDDEN_PROVIDERS,
+    MANUAL_QUOTA_IDS,
     QUOTA_CACHE_TTL as _QUOTA_CACHE_TTL,
     _quota_cache,
     _quota_cache_lock,
@@ -1826,6 +1828,16 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             status, data = _dq_refresh_antigravity(_ANTIGRAVITY_SNAPSHOT_PATH, automatic=automatic)
             self._send_json(status, data)
             return
+        match = re.fullmatch(r'/quota/([a-z_]+)/refresh', req_path)
+        if match and match[1] in MANUAL_QUOTA_IDS:
+            if not self._require_auth():
+                return
+            provider = next((p for p in _get_providers() if p['id'] == match[1]), None)
+            if provider:
+                self._send_json(*_dq_fetch_quota(provider, _ANTIGRAVITY_SNAPSHOT_PATH, force=True))
+            else:
+                self._send_json(404, {'error': '供应商未配置'})
+            return
         self.send_response(404)
         self.end_headers()
 
@@ -1905,7 +1917,8 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             """返回动态 provider 列表（不含 apiKey）"""
             providers = _get_providers()
             safe = [{'id': p['id'], 'label': p['label'], 'baseUrl': p['baseUrl'],
-                     'quotaType': p['quotaType']} for p in providers]
+                     'quotaType': p['quotaType'],
+                     'refreshMode': 'manual' if p['id'] in MANUAL_QUOTA_IDS else 'auto'} for p in providers]
             self._send_json(200, safe)
         elif req_path.startswith('/quota/'):
             """动态额度查询: /quota/<provider_id>"""
@@ -1915,7 +1928,7 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             if not p:
                 self._send_json(404, {'error': f'Unknown provider: {pid}'})
                 return
-            force = parse_qs(urlsplit(self.path).query).get('refresh') == ['1']
+            force = pid not in MANUAL_QUOTA_IDS and parse_qs(urlsplit(self.path).query).get('refresh') == ['1']
             status, data = _dq_fetch_quota(p, _ANTIGRAVITY_SNAPSHOT_PATH, force=force)
             self._send_json(status, data)
         elif req_path == '/sessions-json':

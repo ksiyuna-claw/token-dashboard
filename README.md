@@ -25,7 +25,7 @@
 | 公网 | https://token-dashboard.crypto-signal.work/ | cloudflared `quant-dashboard` 隧道（与量化看板家族共用，配置在 `~/.cloudflared/config.yml`）。**传输协议=http2（TCP 443）**，2026-10-16 起长期固定：当日家网持续阻断 UDP 7844（QUIC）致整条隧道 530/1033，降级 http2 后恢复且为官方标准处置；**勿切回 quic**（该网络 UDP 长会话不可靠，且显式钉 quic 会关闭自动降级）。根因分析与排障档案：`ai_workspace/tickets/1016-cloudflared隧道修复/` |
 | 手机查数 | TG发「查token」 | 触发 `ai_workspace/scripts/token_usage_push.py` 推送（手动口令模式，无自动调度） |
 
-## 功能全景（2026-12-02）
+## 功能全景（2026-12-03）
 
 页面顶部有 7 个页卡。运营监控（`#monitor`）为首页，另有额度与费用（`#quota`）、活跃项目（`#projects`）、运维与任务（`#ops`）、审核（`#review`，含文稿审核与审片）、我的提词器（`#teleprompter`）和意见箱（`#suggestions`）。
 
@@ -37,7 +37,7 @@
 | ✅ 审核（[文稿审核与审片](https://token-dashboard.crypto-signal.work/#review)） | 沿用看板登录与 `#review` 入口，顶部拆分为「📝 文稿审核」与「🎬 审片」双子栏。文稿审核将纯口播正文与送审备注分离（备注默认折叠，正文区干净易改），支持精准纯口播字数与时长估算、行级改动对比（Diff）、提交修改、一键「📜 送进提词器」（试讲中不移出待审）及点「✅ 确认定稿」后自动同步进「我的提词器」并退出待审列表回到空态（历史版本完整保留）；审片完整保留原版本切换、视频拖动播放及时间点留言/编辑/删除。 | `~/Library/Application Support/KuangReviewDesk/` 下的 `docs.json`、`teleprompter_script.json`、`videos.json`、MP4 与 `notes.sqlite`（`notes` 与 `doc_revisions` 表） 审片默认打开最近登记的视频，版本列表从新到旧，可手动切换。 |
 | 📮 意见箱（[查看意见箱](https://token-dashboard.crypto-signal.work/#suggestions)） | 只读查看待审建议的日期、来源、正文和拟改位置。已审归档按月展开，显示原提案与审定结果。打开页卡或点「刷新意见箱」重新读取。 | 虾厂意见箱的 `待审规则建议.md` 和 `已审归档/YYYY-MM.md` |
 | 🦐 虾厂员工（运营监控） | 13 位员工卡片。分别显示本人、分身或后台程序工作、等待审核／云端结果、空闲或状态待确认，保留模型标签+7个tab：主会话/心跳/子代理/Slash/微信Bot/系统/全部 | `/agent-status`（15秒轮询）+ `/sessions-json` |
-| 📦 模型供应商额度（独立页卡 `#quota`） | Codex / **Antigravity（跨 2 列双栏宽卡：左 Gemini 5h/周、右 Claude·GPT 5h/周，支持「🔄 刷新」启动官方 agy，等有效额度快照写入后自动关闭）** / **Google Gemini（付费 API，半宽卡：BigQuery 账单导出分列 Gemini API 使用费、促销赠金与折扣抵扣、API 净费用、账单调整及税费，不推断预付状态）** / **腾讯云（聚萤科技，2026-11-27 上线半宽卡：纯只读 CAM 策略查实时现金余额 + 本月实付/成本与产品分项）** / 智谱国内 / NeuroSpark / Kimi / RunPod / TikHub / DeepSeek（尾位）共 **10 张卡**（12 列网格：`4+8` / `6+6` / `4+4+4` / `4+4+4` 齐整满排，页卡角标透传额度危险告警） | `/providers` 列表 + `/quota/<id>` 由独立模块 `dashboard_quota.py` 统一代理与缓存（60s / 300s / 600s TTL+旧缓存兜底）。Codex=读 `~/.codex/auth.json`；**Antigravity=纯只读 `data/antigravity_quota.json`**；**Google Gemini=只读 `data/gcp_billing_sa.json` 经本地 `cryptography` 签 JWT 查 BigQuery**；**腾讯云=读 `config.json` `tencent_billing`（纯只读 `QcloudFinanceBillReadOnlyAccess` + 自定义 `finance:DescribeAccountBalance`，零支付权限）经纯标准库 TC3-HMAC-SHA256 直连 `billing.tencentcloudapi.com`**；RunPod/TikHub=`config.json`；NeuroSpark=`openclaw.json`+`curl_cffi` |
+| 📦 模型供应商额度（`#quota`） | 自动组 7 张：Codex、Antigravity、智谱、NeuroSpark、RunPod、TikHub、DeepSeek。手动组 4 张：Google Flow 个人积分、Google Gemini API 月账单（用量、抵扣、净费用、调整与税费）、腾讯云余额和月账单、Kimi 会员额度。 | 自动组沿用供应商接口和 Antigravity 官方 CLI 快照。手动组打开时只读本地记录，点击「刷新」才分别读取已登录 Flow 账号面板、BigQuery 导出、腾讯云只读计费接口或 Kimi Coding Plan。 |
 | 📦 Hermes 网关健康（运营监控） | 进程状态 + 心跳 + watchdog触发记录 + **TG通道状态四态**（connected ✅绿 / retrying（Xs未恢复）黄 / 冻结 ⚠️红告警醒目 / unknown ❓灰）；纯读展示零探测逻辑，四态判定全在后端 | `/agent-status` 的 `hermesHealth`（新增 `tg_state`/`tg_state_age` 字段，15秒轮询）；同源 watchdog v5.2（30min双信号自愈：进程+心跳+TG状态）读 `~/.hermes/gateway_state.json` |
 | 📬 邮箱监控（运营监控） | 未读邮件与今日收件状态；瞬时抖动/重启时保留上次正常数据并 15 秒自动重试，登录过期直报提示 | `email_monitor.py`（系统crontab每30分钟）写 `data/email_status.json` → `/email-status`（2分钟轮询） |
 | 🩺 系统健康（运营监控） | **7 卡片**：CPU / 内存 / Swap / 内置磁盘已用 / **ZHITAI 外置盘（容量与挂载状态）** / 负载 1m5m15m / CDP Chrome（含CDP异常警告条） | `/health-json`（30秒轮询） |
@@ -45,9 +45,9 @@
 | ⏱ 定时任务（运维与任务 `#ops`） | ① OpenClaw闹钟表（8列；静态字典+前缀规则动态生成，全量用途补全）② 系统crontab ③ LaunchAgent（含 `com.openclaw.*`/`com.shrimp.*`/`local.jgy-*`/`ai.*` 共20项）④ 心跳表；**内嵌子块**：Gateway健康+Web前端轮询说明表；另有独立总览页 `/cron` | `/cron-json` 读 `openclaw cron list` 等（5分钟轮询） |
 | 🖥️ 系统任务（运维与任务 `#ops`） | 16 项现役非 Gateway 衍生定时脚本与 launchd 常驻服务监控（虾厂运维巡检/清理/轮转/云端两层备份/定时重启/周日清理/智泰观察期备份/邮件/聚光萤/语音代理/国学 bot） | `/system-tasks`（15秒轮询） |
 
-额度卡标题左侧的 ⠿ 可拖到另一张卡片上交换位置，也可以依次点两个 ⠿。桌面换位时 Antigravity 保留宽卡，Gemini 与 Claude/GPT 两组额度左右并排，同排卡片随可用宽度调整。手机上按新顺序单列显示。顺序保存在当前浏览器，可点「恢复默认顺序」还原。
+额度卡标题左侧的 ⠿ 可拖到同组另一张卡片上交换位置，也可以依次点两个 ⠿。桌面换位时 Antigravity 保留宽卡，Gemini 与 Claude/GPT 两组额度左右并排，同排卡片随可用宽度调整。手机上按新顺序单列显示。顺序保存在当前浏览器，可点「恢复默认顺序」还原。
 
-**页面刷新机制**：虾厂状态+系统任务15秒 / 系统健康30秒 / 活跃项目扫盘+邮箱2分钟（邮箱瞬时失败15秒自动重试） / 额度、会话和定时任务约 5 分钟。所有额度卡只在「额度与费用」页可见时自动查询，切回时补查过期卡片。离开后，已发出的查询可完成，排队及后续的自动查询暂停。页签角标保留上次已查到的结果。额度卡最多同时查 3 张，各自显示最近查询时间，单卡失败保留上次数据显示时间并在额度页内重试。每张卡可手动刷新。Codex、Antigravity、Kimi Coding Plan 和智谱的每个周期统一展示「额度已用」「周期已过」「距恢复」。前两项用等长刻度对照，缺少重置时间时显示「待确认」。Antigravity 保留模型分栏和快照同步时间。缺少快照或快照已满 5 分钟会自动启动官方 agy 更新，多个浏览器共用结果，自动和手动同步均无需发送对话。
+**页面刷新机制**：虾厂状态+系统任务15秒 / 系统健康30秒 / 活跃项目扫盘+邮箱2分钟（邮箱瞬时失败15秒自动重试） / 额度、会话和定时任务约 5 分钟。自动组额度卡只在「额度与费用」页可见时自动查询，切回时补查过期卡片。离开后，已发出的查询可完成，排队及后续的自动查询暂停。页签角标保留上次已查到的结果。额度卡最多同时查 3 张，各自显示最近查询时间，失败保留上次数据与时间，自动组会重试。手动组卡片标明「不会自动刷新 · 需手动刷新」，跨设备共用成功快照，失败后等下一次手动操作。每张卡可手动刷新。Codex、Antigravity、Kimi Coding Plan 和智谱的每个周期统一展示「额度已用」「周期已过」「距恢复」。前两项用等长刻度对照，缺少重置时间时显示「待确认」。Antigravity 保留模型分栏和快照同步时间。缺少快照或快照已满 5 分钟会自动启动官方 agy 更新，多个浏览器共用结果，自动和手动同步均无需发送对话。
 
 **监控覆盖边界（设计如此，非遗漏）**：dashscope（阿里百炼）只跑ASR/声图不走LLM——不监控；火山ark推理key查不了余额——不监控；硅基流动旧余额端点已废弃——暂不监控。
 
@@ -75,7 +75,8 @@ dashboard_suggestions.py    ← 意见箱待审建议及月度归档的只读解
   /agent-status              ← 虾厂员工状态（15秒轮询）
   /sessions-json             ← 会话数据（代理 openclaw sessions）
   /providers                 ← 供应商列表（按openclaw.json动态）
-  /quota/<id>                ← 各家额度代理
+  GET /quota/<id>            ← 自动组代理查询，手动组只读本地快照
+  POST /quota/<id>/refresh   ← 手动组按钮主动查询并保存读数
   POST /quota/antigravity/refresh ← 手动启动无输入的官方 agy；加 ?mode=auto 时先复用未满 5 分钟的快照，仅缺失或过期才启动。最多等 15 秒，未取得新快照时保留旧额度
   /projects-status           ← 活跃项目进度只读扫盘（2分钟轮询，30s缓存，`?refresh=1` 即时重扫）
   /cron-json           ← 定时任务四层数据（cron list+crontab -l+launchctl list+心跳）
