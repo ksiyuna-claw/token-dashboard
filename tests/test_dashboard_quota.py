@@ -57,6 +57,25 @@ class DashboardQuotaTests(unittest.TestCase):
             self.assertNotIn('zai', ids)
             self.assertEqual(ids, ['codex', 'antigravity', 'kimi', 'zhipu', 'neurospark', 'runpod', 'tikhub', 'deepseek'])
 
+    def test_secondary_quota_is_bound_to_owner_and_keeps_last_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            primary = Path(directory) / 'antigravity_quota.json'
+            provider = {'account': 'secondary@example.com'}
+            with patch.object(dq, '_query_secondary_usage', return_value={'gemini-weekly': {'remaining_fraction': 0.9}}) as read:
+                _, first = dq.secondary_antigravity_quota(provider, primary, refresh=True)
+                self.assertEqual(first['buckets'][0]['usedPercent'], 10)
+                dq.secondary_antigravity_quota(provider, primary, refresh=True, automatic=True)
+                read.assert_called_once()
+            self.assertFalse(primary.exists())
+            with patch.object(dq, 'ANTIGRAVITY_REFRESH_COOLDOWN', 0), patch.object(
+                dq, '_query_secondary_usage', side_effect=ValueError('副号不匹配')
+            ):
+                _, last = dq.secondary_antigravity_quota(provider, primary, refresh=True)
+                self.assertEqual(last['updatedAt'], first['updatedAt'])
+                self.assertIn('副号不匹配', last['refreshError'])
+            _, other = dq.secondary_antigravity_quota({'account': 'another@example.com'}, primary)
+            self.assertFalse(other['available'])
+
     def test_fetch_antigravity_missing_file_returns_available_false(self):
         with tempfile.TemporaryDirectory() as tmp:
             status, payload = dq.fetch_antigravity(os.path.join(tmp, 'missing.json'))

@@ -22,7 +22,7 @@ import urllib.request
 from urllib.parse import quote, urlencode
 
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 
 from dashboard_flow import FLOW_URL, read_flow_credits
 
@@ -267,14 +267,23 @@ def get_providers(
         except Exception:
             pass
 
+        secondary = proj_cfg.get('antigravity_secondary_account')
+        secondary = secondary.strip().lower() if isinstance(secondary, str) else ''
         result.append({
             'id': 'antigravity',
-            'label': 'Antigravity（Google AI 订阅）',
+            'label': 'Antigravity · 本地账号' if secondary else 'Antigravity（Google AI 订阅）',
             'baseUrl': 'https://antigravity.google',
             'apiKey': 'local-snapshot',
             'quotaApi': 'local-snapshot',
             'quotaType': 'antigravity_quota',
         })
+
+        if secondary:
+            result.append({
+                'id': 'antigravity02', 'label': 'Antigravity02 · ' + secondary.split('@')[0],
+                'baseUrl': 'https://antigravity.google', 'quotaType': 'antigravity_quota',
+                'account': secondary,
+            })
 
         th_key = proj_cfg.get('tikhub_key', '')
         if isinstance(th_key, str) and len(th_key) >= 20:
@@ -287,7 +296,7 @@ def get_providers(
                 'quotaType': 'tikhub_balance',
             })
 
-        first_order = {'codex': 0, 'antigravity': 1}
+        first_order = {'codex': 0, 'antigravity': 1, 'antigravity02': 2}
         last_ids = {'deepseek'}
         result.sort(
             key=lambda p: (
@@ -365,7 +374,7 @@ def _antigravity_credit_label(bucket_id):
     return bucket_id
 
 
-def fetch_antigravity(snapshot_path, now_ms=None):
+def fetch_antigravity(snapshot_path, now_ms=None, *, owner=None):
     """Pure read-only reader for the Antigravity CLI statusLine quota snapshot."""
     if not os.path.exists(snapshot_path):
         return 200, {
@@ -382,6 +391,9 @@ def fetch_antigravity(snapshot_path, now_ms=None):
 
     if not isinstance(raw, dict) or not isinstance(raw.get('quota'), dict):
         return 502, {'error': 'Antigravity 快照格式异常'}
+
+    if owner is not None and raw.get('owner') != owner:
+        return 200, {'available': False, 'hint': '该账号暂无额度快照'}
 
     updated_at = raw.get('updatedAt')
     if not is_finite_number(updated_at) or updated_at <= 0:
@@ -536,6 +548,80 @@ def refresh_antigravity_snapshot(
         _ag_retry_after = now_fn() + cooldown_sec
         return status, dict(previous, refreshed=False, snapshotUpdated=False, throttled=False,
                             attempts=1, refreshError=f'{error}，{hint}')
+
+
+_secondary_ag_lock = threading.Lock()
+_secondary_ag_retry = {}
+
+
+def _query_secondary_usage(account, tmp_dir):
+    profile_id = hashlib.sha256(b'antigravity_2').hexdigest()
+    profile = Path.home() / '.t3/userdata/providers/antigravity' / profile_id
+    if not (profile / 'antigravity-acp').is_dir():
+        raise ValueError('请先在 T3 登录 Antigravity02')
+    env = {**os.environ, 'GEMINI_HOME': str(profile), 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE': '1',
+           'AGY_CLI_DISABLE_AUTO_UPDATE': 'true'}
+    with TemporaryDirectory(dir=tmp_dir, prefix='agy-usage-') as work:
+        log = Path(work) / 'usage.log'
+        result = subprocess.run([
+            str(Path.home() / '.local/bin/agy'), '--gemini_dir', str(profile),
+            '--app_data_dir', 'antigravity-acp', '--log-file', str(log), 'usage', '--json',
+        ], env=env, capture_output=True, timeout=25, check=False)
+        if result.returncode:
+            raise ValueError('官方 agy 查询失败，请检查副号登录状态或网络')
+        # Bind this exact query to its authenticated identity before saving its quota.
+        messages = log.read_text(errors='replace')
+        emails = {email.lower() for email in re.findall(r'applyAuthResult: email=([^,\s]+)', messages)}
+        if emails != {account} or 'because AGY_CLI_FORCE_FILE_TOKEN_STORAGE is set' not in messages:
+            raise ValueError('未确认副号身份或登录隔离，请核对 Antigravity02 的 Google 账号')
+        body = json.loads(result.stdout)
+        command = body.get('command') or {}
+        if body.get('status') != 'SUCCESS' or command.get('name') != 'usage':
+            raise ValueError('官方 agy 未返回有效额度')
+        quota = {}
+        for group in command['data']['groups']:
+            for bucket in group['buckets']:
+                fraction = bucket['remaining_fraction']
+                if not is_finite_number(fraction) or not 0 <= fraction <= 1:
+                    raise ValueError('官方额度数据异常')
+                quota[bucket['id']] = {'remaining_fraction': fraction, 'reset_time': bucket.get('reset_time')}
+        if not quota:
+            raise ValueError('官方用量查询返回空额度')
+        return quota
+
+
+def secondary_antigravity_quota(provider, primary_path, *, refresh=False, automatic=False):
+    directory = Path(primary_path).parent
+    path = directory / 'antigravity02_quota.json'
+    account = provider['account']
+    owner = hashlib.sha256(account.encode()).hexdigest()
+    with _secondary_ag_lock:
+        status, saved = fetch_antigravity(path, owner=owner)
+        if not refresh:
+            return status, saved
+        threshold = ANTIGRAVITY_SNAPSHOT_TTL if automatic else ANTIGRAVITY_REFRESH_COOLDOWN
+        if saved.get('available') and saved['ageSec'] < threshold:
+            return status, dict(saved, throttled=True, cooldownRemainingSec=threshold - saved['ageSec'])
+        if automatic and _secondary_ag_retry.get(owner, 0) > time.monotonic():
+            return status, dict(saved, refreshError='副号额度查询稍后重试')
+        try:
+            quota = _query_secondary_usage(account, directory.parent / 'tmp')
+            raw = {'owner': owner, 'source': 'antigravity-cli-usage', 'updatedAt': time.time_ns() // 1_000_000,
+                   'quota': quota}
+            with NamedTemporaryFile('w', dir=directory, delete=False) as tmp:
+                try:
+                    json.dump(raw, tmp)
+                    tmp.flush()
+                    os.replace(tmp.name, path)
+                finally:
+                    Path(tmp.name).unlink(missing_ok=True)
+        except (ValueError, TypeError, KeyError, AttributeError, OSError, subprocess.TimeoutExpired) as exc:
+            _secondary_ag_retry[owner] = time.monotonic() + ANTIGRAVITY_REFRESH_COOLDOWN
+            reason = str(exc) if type(exc) is ValueError else '副号查询或保存失败，请检查官方 CLI 和数据目录'
+            return status, dict(saved, refreshError=reason)
+        _secondary_ag_retry.pop(owner, None)
+        status, payload = fetch_antigravity(path, owner=owner)
+        return status, dict(payload, refreshed=True, snapshotUpdated=True)
 
 
 def fetch_generic_quota(api_url, api_key, provider_id, cache=_DEFAULT_CACHE, *, force=False):
@@ -1160,6 +1246,8 @@ def _fetch_live_quota(provider, antigravity_snapshot_path, codex_auth_path, cach
     """Dispatch quota query by provider quotaType."""
     qtype = provider.get('quotaType')
     pid = provider['id'] if cache_key is None else provider['id'] + ':' + cache_key
+    if provider['id'] == 'antigravity02':
+        return secondary_antigravity_quota(provider, antigravity_snapshot_path)
     if qtype == 'antigravity_quota':
         return fetch_antigravity(antigravity_snapshot_path)
     if qtype == 'google_flow_credits':

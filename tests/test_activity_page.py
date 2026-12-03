@@ -81,12 +81,22 @@ class ActivityPage(unittest.IsolatedAsyncioTestCase):
             data.update(now=now, lastConfirmedAt=now, statusFresh=True, agents=list(rows.values()))
             self.assertEqual(await summary.inner_text(), '正在读取')
             self.assertNotIn('空闲', await card.inner_text())
+            data['delegatedCalls'] = {'codex': 'working', 'agy': 'idle'}
             gate.set()
             await page.wait_for_function("document.getElementById('agentStatusSummary').textContent === '全部空闲'")
 
             async def poll():
                 data['now'] += 1
                 await page.evaluate('fetchAgentStatus()')
+
+            codex = page.locator('[data-cli="codex"] span')
+            agy = page.locator('[data-cli="agy"] span')
+            self.assertEqual(await codex.inner_text(), '调用中')
+            self.assertEqual(await agy.inner_text(), '未调用')
+            data['delegatedCalls'] = {'codex': 'idle', 'agy': 'working'}
+            await poll()
+            self.assertEqual(await codex.inner_text(), '未调用')
+            self.assertEqual(await agy.inner_text(), '调用中')
 
             cto = rows['jiweixia']
             cto.update(status='working', activityKind='subagent', subagentActiveCount=2)
@@ -156,6 +166,7 @@ class ActivityPage(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn('空闲', await summary.inner_text())
                 self.assertIn('上次确认', await page.locator('#statusUpdate').inner_text())
                 self.assertFalse(await page.locator('.agent-card-working').count())
+                self.assertEqual(await agy.inner_text(), '待确认')
                 mode = 'normal'
                 await poll()
                 self.assertEqual(await summary.inner_text(), '全部空闲')

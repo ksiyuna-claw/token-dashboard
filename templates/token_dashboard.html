@@ -17,10 +17,11 @@
   .quota-group-title { grid-column: 1 / -1; flex: 0 0 100%; margin: 4px 0 0; font-size: 15px; }
   .quota-group-title.manual { margin-top: 14px; }
   .quota-policy { display: block; color: var(--dim); font-size: 11px; margin: 3px 0 7px; }
-  .provider-grid > .card { grid-column: span 4; min-width: 0; }
+  .provider-grid > .card { position: relative; grid-column: span 4; min-width: 0; }
   .provider-grid > .card.card-wide { grid-column: span 8; }
   .provider-grid > .card.card-half { grid-column: span 6; }
   .provider-grid > .card.card-quarter { grid-column: span 3; }
+  .provider-grid > .card.card-full { grid-column: span 12; }
   @media (min-width: 901px) {
     /* After the wide card moves, let the cards on each new row fill any spare columns. */
     .provider-grid.moved-wide { display: flex; flex-wrap: wrap; }
@@ -40,7 +41,12 @@
   .quota-toolbar { display: flex; align-items: center; justify-content: space-between; }
   .quota-move { flex-shrink: 0; background: transparent; color: var(--dim); border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; cursor: grab; font-size: 16px; line-height: 1; }
   .quota-move:hover, .quota-move:focus-visible { color: var(--text); border-color: var(--border); }
-  .quota-move[aria-pressed="true"], .card.swap-target { outline: 2px solid var(--blue); }
+  .quota-move[aria-pressed="true"] { outline: 2px solid var(--blue); }
+  .provider-grid > .card.dragging { opacity: 0.45; }
+  .provider-grid > .card.drop-before::before,
+  .provider-grid > .card.drop-after::after { content: ''; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--blue); pointer-events: none; z-index: 5; }
+  .provider-grid > .card.drop-before::before { left: -8.5px; }
+  .provider-grid > .card.drop-after::after { right: -8.5px; }
   #providerGrid .provider-name { flex: 1; overflow-wrap: anywhere; }
   .ag-footer-credits { margin-top: 4px; border-top: 1px solid rgba(48,54,61,0.5); }
   .gcp-breakdown { padding: 4px 0 6px; border-bottom: 1px solid rgba(48,54,61,0.5); }
@@ -54,7 +60,11 @@
   .gcp-note { font-size: 10px; color: var(--dim); }
   @media (max-width: 900px) {
     .provider-grid { grid-template-columns: 1fr; }
-    .provider-grid > .card, .provider-grid > .card.card-wide, .provider-grid > .card.card-half, .provider-grid > .card.card-quarter { grid-column: auto; }
+    .provider-grid > .card, .provider-grid > .card.card-wide, .provider-grid > .card.card-half, .provider-grid > .card.card-quarter, .provider-grid > .card.card-full { grid-column: auto; }
+    .provider-grid > .card.drop-before::before,
+    .provider-grid > .card.drop-after::after { left: 6px; right: 6px; width: auto; height: 3px; }
+    .provider-grid > .card.drop-before::before { top: -8.5px; bottom: auto; }
+    .provider-grid > .card.drop-after::after { bottom: -8.5px; top: auto; }
     .ag-cols { grid-template-columns: 1fr; }
     .ag-col + .ag-col { border-left: none; padding-left: 0; border-top: 1px solid rgba(48,54,61,0.5); }
   }
@@ -155,6 +165,15 @@
   tr.dis-row { background: rgba(139,148,158,0.05); }
   tr.dis-row td { color: var(--dim); }
   .cron-row-comment { opacity: 0.4; font-style: italic; }
+  .delegation-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 150px)); gap: 10px; }
+  .delegation-card { display: grid; gap: 6px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+  .delegation-card strong { font-size: 14px; }
+  .delegation-card span { font-size: 12px; color: var(--dim); }
+  .delegation-card span::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; }
+  .delegation-card[data-state="working"] { border-color: var(--green); }
+  .delegation-card[data-state="working"] span { color: var(--green); }
+  .delegation-card[data-state="unknown"] span { color: var(--yellow); }
+
   /* Agent status cards - unified */
   .agent-card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
   .agent-card { background: var(--card); border: 2px solid var(--border); border-radius: 10px; padding: 14px; transition: all 0.3s; }
@@ -569,6 +588,14 @@
   <div class="agent-card-grid" id="agentCardGrid"><div class="loading">正在获取...</div></div>
 </div>
 
+<section class="section" aria-labelledby="delegationTitle" id="delegationSection">
+  <div class="section-title" id="delegationTitle">OpenClaw 外部调用</div>
+  <div class="delegation-grid" aria-live="polite">
+    <div class="delegation-card" data-cli="codex"><strong>🐙 八爪鱼</strong><span>正在读取</span></div>
+    <div class="delegation-card" data-cli="agy"><strong>🪼 水母</strong><span>正在读取</span></div>
+  </div>
+</section>
+
 <div class="section" id="hermesSection">
   <div class="section-title">📦 Hermes 网关健康</div>
   <div class="card"><div id="hermesHealthBox" style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;color:var(--dim)">加载中...</div></div>
@@ -864,8 +891,10 @@ function renderQuotaRows(limits) {
       rows += `<div class="quota-row quota-cycle">
         <div class="cycle-heading"><strong>${label}</strong>${tag}</div>
         <div class="cycle-metric"><span>额度已用</span>${meter(barWidth, c)}<b>${mEsc(l.percentage)}%</b></div>
-        <div class="cycle-metric"><span>周期已过</span>${elapsed === null ? '<span></span>' : meter(elapsed, 'var(--dim)')}<b>${elapsed === null ? '待确认' : elapsed + '%'}</b></div>
-        <div class="cycle-recovery" title="${resetAt ? mEsc(quotaTimestamp(resetAt)) : ''}"><span>距恢复</span><b>${recoveryText(resetAt, now)}</b></div>
+        ${l.fullWithoutReset && !resetAt
+          ? '<div class="cycle-recovery">暂无恢复倒计时</div>'
+          : `<div class="cycle-metric"><span>周期已过</span>${elapsed === null ? '<span></span>' : meter(elapsed, 'var(--dim)')}<b>${elapsed === null ? '待确认' : elapsed + '%'}</b></div>
+        <div class="cycle-recovery" title="${resetAt ? mEsc(quotaTimestamp(resetAt)) : ''}"><span>距恢复</span><b>${recoveryText(resetAt, now)}</b></div>`}
       </div>`;
     }
   }
@@ -910,7 +939,8 @@ function renderAntigravityCard(p, j) {
     label: b.label || b.id || '配额',
     unit: Number.isFinite(b.unit) ? b.unit : 0,
     percentage: b.usedPercent,
-    nextResetTime: Number.isFinite(b.resetAtMs) ? b.resetAtMs : null
+    nextResetTime: Number.isFinite(b.resetAtMs) ? b.resetAtMs : null,
+    fullWithoutReset: b.remainingFraction === 1 && b.usedPercent === 0 && b.disabled !== true
   });
   const is3pBucket = b => String(b.id || '').toLowerCase().startsWith('3p');
   const non3pBuckets = validBuckets.filter(b => !is3pBucket(b));
@@ -1288,7 +1318,7 @@ function quotaElement(html) {
 
 function paintQuotaCard(state) {
   const { provider, card } = state;
-  const isAgy = provider.id === 'antigravity';
+  const isAgy = provider.quotaType === 'antigravity_quota';
   const title = card.querySelector('.provider-name');
   const head = document.createElement('div');
   head.className = 'card-head-row';
@@ -1298,8 +1328,8 @@ function paintQuotaCard(state) {
   move.className = 'quota-move';
   move.draggable = true;
   move.textContent = '⠿';
-  move.title = '拖到另一张卡片，或依次点选两个换位按钮';
-  move.setAttribute('aria-label', '换位 ' + provider.label);
+  move.title = '拖动插入到同组卡片前后，或依次点选两张卡片调整位置';
+  move.setAttribute('aria-label', '移动 ' + provider.label);
   move.setAttribute('aria-pressed', String(provider.id === selectedQuotaId));
   head.append(move, title);
   const button = document.createElement('button');
@@ -1308,7 +1338,7 @@ function paintQuotaCard(state) {
   button.textContent = '刷新';
   button.setAttribute('aria-label', '刷新 ' + provider.label);
   if (isAgy) {
-    button.id = 'btnRefreshAntigravity';
+    button.id = provider.id === 'antigravity' ? 'btnRefreshAntigravity' : 'btnRefreshAntigravity02';
     button.title = '打开官方 agy，等待新额度快照，无需对话';
   }
   button.addEventListener('click', () => queueQuotaCheck(state, true));
@@ -1337,7 +1367,7 @@ function updateQuotaCardStatus(state) {
     const empty = state.provider.refreshMode === 'manual' ? '暂无上次读数，点「刷新」查询' : '暂无额度数据';
     card.querySelector('.no-quota').textContent = pending ? '正在查询…' : empty;
   }
-  const timeLabel = state.provider.id === 'antigravity' ? '同步于 ' : '查询于 ';
+  const timeLabel = state.provider.quotaType === 'antigravity_quota' ? '同步于 ' : '查询于 ';
   const prefix = state.provider.refreshMode === 'manual' || state.provider.id === 'google_flow' ? '最近成功读取 ' : failure ? '上次数据 ' : timeLabel;
   const time = checkedAt ? prefix + quotaTimestamp(checkedAt) : '';
   status.textContent = [failure, note, time].filter(Boolean).join(' · ');
@@ -1381,7 +1411,7 @@ function drainQuotaQueue() {
 
 async function loadQuotaCard(state, manual) {
   const { provider } = state;
-  const isAgy = provider.id === 'antigravity';
+  const isAgy = provider.quotaType === 'antigravity_quota';
   const manualOnly = provider.refreshMode === 'manual';
   state.note = '';
   try {
@@ -1439,6 +1469,7 @@ const quotaOrderKey = 'quota-card-order-v1';
 let quotaSlots = [];
 let selectedQuotaId = null;
 let draggedQuotaId = null;
+let quotaDropPlan = null;
 let savedOrder = [];
 try {
   const stored = JSON.parse(localStorage.getItem(quotaOrderKey));
@@ -1446,12 +1477,64 @@ try {
 } catch {}
 
 function setQuotaWidth(card, layout) {
-  card.classList.remove('card-wide', 'card-half', 'card-quarter');
-  if (layout) card.classList.add(layout);
+  card.classList.remove('card-wide', 'card-half', 'card-quarter', 'card-full');
+  if (layout) card.classList.add(...layout.split(' ').filter(Boolean));
 }
 
 function isManualCard(id) {
   return quotaCards.get(id).provider.refreshMode === 'manual';
+}
+
+function assignNormalRun(ids, result) {
+  const len = ids.length;
+  if (len === 0) return;
+  if (len === 1) {
+    result.set(ids[0], 'card-full');
+    return;
+  }
+  const halfCount = len % 3 === 2 ? 2 : (len % 3 === 1 ? 4 : 0);
+  const split = len - halfCount;
+  for (let k = 0; k < len; k++) {
+    result.set(ids[k], k >= split ? 'card-half' : '');
+  }
+}
+
+function computeAutoLayouts(autoIds) {
+  const isWide = id => quotaCards.get(id).provider.quotaType === 'antigravity_quota';
+  const result = new Map();
+  let i = 0;
+  const n = autoIds.length;
+  while (i < n) {
+    if (isWide(autoIds[i])) {
+      let j = i + 1;
+      while (j < n && !isWide(autoIds[j])) j++;
+      const nextRunLen = j - (i + 1);
+      const nextFollowedByWide = j < n;
+      if (nextRunLen > 0 && !(nextRunLen === 2 && !nextFollowedByWide)) {
+        result.set(autoIds[i], 'card-wide');
+        result.set(autoIds[i + 1], '');
+        i += 2;
+      } else {
+        result.set(autoIds[i], 'card-wide card-full');
+        i += 1;
+      }
+    } else {
+      let j = i;
+      while (j < n && !isWide(autoIds[j])) j++;
+      const runLen = j - i;
+      const followedByWide = j < n;
+      if (followedByWide && runLen % 3 === 1) {
+        assignNormalRun(autoIds.slice(i, j - 1), result);
+        result.set(autoIds[j - 1], '');
+        result.set(autoIds[j], 'card-wide');
+        i = j + 1;
+      } else {
+        assignNormalRun(autoIds.slice(i, j), result);
+        i = j;
+      }
+    }
+  }
+  return result;
 }
 
 const groupTitles = ['自动刷新', '手动刷新'].map((title, index) => {
@@ -1466,14 +1549,23 @@ function applyQuotaOrder() {
   for (const {id} of quotaSlots) if (!order.includes(id)) order.push(id);
   order.sort((a, b) => Number(isManualCard(a)) - Number(isManualCard(b)));
   groupTitles.forEach(heading => heading.remove());
-  const layouts = quotaSlots.map(slot => slot.layout);
-  const defaultWide = layouts.indexOf('card-wide');
-  const currentWide = order.indexOf('antigravity');
-  const movedWide = currentWide >= 0 && defaultWide >= 0 && currentWide !== defaultWide;
-  quotaGrid.classList.toggle('moved-wide', movedWide);
-  if (movedWide) {
-    layouts[defaultWide] = layouts[currentWide];
-    layouts[currentWide] = 'card-wide';
+  const hasManualGroup = order.some(isManualCard);
+  let layouts;
+  if (hasManualGroup) {
+    quotaGrid.classList.remove('moved-wide');
+    const autoLayouts = computeAutoLayouts(order.filter(id => !isManualCard(id)));
+    layouts = order.map(id => isManualCard(id) ? 'card-half' : (autoLayouts.get(id) ?? ''));
+  } else {
+    layouts = quotaSlots.map(slot => slot.layout);
+    const misplacedWide = layouts.map((_, index) => index).filter(i =>
+      layouts[i] === 'card-wide' && quotaCards.get(order[i]).provider.quotaType !== 'antigravity_quota');
+    quotaGrid.classList.toggle('moved-wide', misplacedWide.length > 0);
+    for (const [i, id] of order.entries()) {
+      if (quotaCards.get(id).provider.quotaType === 'antigravity_quota' && layouts[i] !== 'card-wide') {
+        layouts[misplacedWide.shift()] = layouts[i];
+        layouts[i] = 'card-wide';
+      }
+    }
   }
   order.forEach((id, index) => {
     const state = quotaCards.get(id);
@@ -1495,54 +1587,143 @@ function saveQuotaOrder(order) {
   applyQuotaOrder();
 }
 
-function swapQuotaCards(first, second) {
-  if (first === second || !quotaCards.has(first) || !quotaCards.has(second)) return;
-  if (isManualCard(first) !== isManualCard(second)) {
-    moveStatus.textContent = '请选择同一刷新分组内的卡片换位';
+function currentQuotaOrder() {
+  return Array.from(quotaGrid.querySelectorAll('[data-provider-card]'), card => card.dataset.providerCard);
+}
+
+function computeInsertOrder(order, movedId, targetId, position) {
+  const from = order.indexOf(movedId);
+  const to = order.indexOf(targetId);
+  if (from < 0 || to < 0 || from === to) return null;
+  const next = order.filter(id => id !== movedId);
+  const targetIdx = next.indexOf(targetId);
+  const insertAt = position === 'after' ? targetIdx + 1 : targetIdx;
+  next.splice(insertAt, 0, movedId);
+  if (next.every((id, i) => id === order[i])) return null;
+  return next;
+}
+
+function moveQuotaCard(movedId, targetId, position) {
+  if (movedId === targetId || !quotaCards.has(movedId) || !quotaCards.has(targetId)) return;
+  if (isManualCard(movedId) !== isManualCard(targetId)) {
+    moveStatus.textContent = '请选择同一刷新分组内的卡片调整顺序';
     return;
   }
   selectedQuotaId = null;
-  const order = Array.from(quotaGrid.querySelectorAll('[data-provider-card]'), card => card.dataset.providerCard);
-  moveStatus.textContent = quotaCards.get(first).provider.label + ' 与 ' + quotaCards.get(second).provider.label + ' 已换位';
-  saveQuotaOrder(order.map(id => id === first ? second : id === second ? first : id));
-  quotaCards.get(first).card.querySelector('.quota-move').focus({preventScroll: true});
+  const order = currentQuotaOrder();
+  const next = computeInsertOrder(order, movedId, targetId, position);
+  if (!next) {
+    quotaCards.get(movedId).card.querySelector('.quota-move').setAttribute('aria-pressed', 'false');
+    moveStatus.textContent = '';
+    return;
+  }
+  const where = position === 'after' ? '之后' : '之前';
+  moveStatus.textContent = quotaCards.get(movedId).provider.label + ' 已移到 ' + quotaCards.get(targetId).provider.label + ' ' + where;
+  saveQuotaOrder(next);
+  quotaCards.get(movedId).card.querySelector('.quota-move').focus({preventScroll: true});
+}
+
+function clearQuotaDropMarker() {
+  quotaGrid.querySelectorAll('.drop-before, .drop-after').forEach(el => el.classList.remove('drop-before', 'drop-after'));
+}
+
+function resolveQuotaDrop(draggedId, event) {
+  if (!draggedId || !quotaCards.has(draggedId)) return null;
+  const order = currentQuotaOrder();
+  const from = order.indexOf(draggedId);
+  if (from < 0) return null;
+  const vertical = window.innerWidth <= 900;
+  let target = event.target?.closest?.('[data-provider-card]') || null;
+  let position = null;
+
+  if (target) {
+    const targetId = target.dataset.providerCard;
+    if (targetId === draggedId || !quotaCards.has(targetId) || isManualCard(draggedId) !== isManualCard(targetId)) {
+      return null;
+    }
+    const rect = target.getBoundingClientRect();
+    const span = vertical ? rect.height : rect.width;
+    const ratio = span > 0 ? ((vertical ? event.clientY - rect.top : event.clientX - rect.left) / span) : 0.5;
+    const to = order.indexOf(targetId);
+    position = ratio < 0.45 ? 'before' : ratio > 0.55 ? 'after' : (from < to ? 'after' : 'before');
+  } else {
+    const groupCards = Array.from(quotaGrid.querySelectorAll('[data-provider-card]')).filter(
+      card => card.dataset.providerCard !== draggedId && isManualCard(card.dataset.providerCard) === isManualCard(draggedId)
+    );
+    let best = null;
+    for (const card of groupCards) {
+      const rect = card.getBoundingClientRect();
+      if (vertical) {
+        const dist = event.clientY < rect.top ? rect.top - event.clientY : event.clientY > rect.bottom ? event.clientY - rect.bottom : 0;
+        if (dist <= 20 && (!best || dist < best.dist)) {
+          best = { card, dist, position: event.clientY < rect.top + rect.height / 2 ? 'before' : 'after' };
+        }
+      } else {
+        if (event.clientY < rect.top - 10 || event.clientY > rect.bottom + 10) continue;
+        const dist = event.clientX < rect.left ? rect.left - event.clientX : event.clientX > rect.right ? event.clientX - rect.right : 0;
+        if (dist <= 24 && (!best || dist < best.dist)) {
+          best = { card, dist, position: event.clientX < rect.left + rect.width / 2 ? 'before' : 'after' };
+        }
+      }
+    }
+    if (!best) return null;
+    target = best.card;
+    position = best.position;
+  }
+
+  const targetId = target.dataset.providerCard;
+  if (!computeInsertOrder(order, draggedId, targetId, position)) return null;
+  return { card: target, targetId, position };
 }
 
 quotaGrid.addEventListener('click', event => {
   const handle = event.target.closest('.quota-move');
   if (!handle) return;
   const id = handle.closest('.card').dataset.providerCard;
-  if (selectedQuotaId && selectedQuotaId !== id) return swapQuotaCards(selectedQuotaId, id);
+  if (selectedQuotaId && selectedQuotaId !== id) {
+    const order = currentQuotaOrder();
+    const position = order.indexOf(selectedQuotaId) < order.indexOf(id) ? 'after' : 'before';
+    return moveQuotaCard(selectedQuotaId, id, position);
+  }
   selectedQuotaId = selectedQuotaId ? null : id;
   handle.setAttribute('aria-pressed', String(Boolean(selectedQuotaId)));
-  moveStatus.textContent = selectedQuotaId ? '请选择同组中要交换的另一张卡片' : '';
+  moveStatus.textContent = selectedQuotaId ? '请点选同组另一张卡片移到其位置（支持拖动插队）' : '';
 });
 quotaGrid.addEventListener('dragstart', event => {
   const handle = event.target.closest('.quota-move');
   if (!handle) return;
   const card = handle.closest('.card');
   draggedQuotaId = card.dataset.providerCard;
+  quotaDropPlan = null;
+  card.classList.add('dragging');
   event.dataTransfer.effectAllowed = 'move';
   event.dataTransfer.setData('text/plain', draggedQuotaId);
   event.dataTransfer.setDragImage(card, 24, 24);
 });
 quotaGrid.addEventListener('dragover', event => {
-  const target = event.target.closest('[data-provider-card]');
-  quotaGrid.querySelector('.swap-target')?.classList.remove('swap-target');
-  if (!draggedQuotaId || !target || target.dataset.providerCard === draggedQuotaId ||
-      isManualCard(draggedQuotaId) !== isManualCard(target.dataset.providerCard)) return;
+  clearQuotaDropMarker();
+  const plan = resolveQuotaDrop(draggedQuotaId, event);
+  quotaDropPlan = plan;
+  if (!plan) return;
   event.preventDefault();
-  target.classList.add('swap-target');
+  plan.card.classList.add(plan.position === 'after' ? 'drop-after' : 'drop-before');
 });
 quotaGrid.addEventListener('drop', event => {
-  const target = event.target.closest('[data-provider-card]');
-  if (!draggedQuotaId || !target) return;
+  const plan = resolveQuotaDrop(draggedQuotaId, event) || quotaDropPlan;
+  clearQuotaDropMarker();
+  quotaGrid.querySelectorAll('.card.dragging').forEach(el => el.classList.remove('dragging'));
+  if (!plan) return;
   event.preventDefault();
-  swapQuotaCards(draggedQuotaId, target.dataset.providerCard);
+  const movedId = draggedQuotaId;
+  draggedQuotaId = null;
+  quotaDropPlan = null;
+  moveQuotaCard(movedId, plan.targetId, plan.position);
 });
 quotaGrid.addEventListener('dragend', () => {
+  quotaGrid.querySelectorAll('.card.dragging').forEach(el => el.classList.remove('dragging'));
   draggedQuotaId = null;
-  quotaGrid.querySelector('.swap-target')?.classList.remove('swap-target');
+  quotaDropPlan = null;
+  clearQuotaDropMarker();
 });
 resetOrderButton.addEventListener('click', () => {
   selectedQuotaId = null;
@@ -1566,7 +1747,7 @@ function reconcileQuotaCards(providers) {
   providers.sort((a, b) => Number(a.refreshMode === 'manual') - Number(b.refreshMode === 'manual'));
   const manualCount = providers.filter(p => p.refreshMode === 'manual').length;
   const automatic = providers.filter(p => p.refreshMode !== 'manual');
-  const autoColumns = automatic.length + Number(ids.has('antigravity'));
+  const autoColumns = automatic.length + automatic.filter(p => p.quotaType === 'antigravity_quota').length;
   const lastPair = autoColumns % 3 === 2 ? automatic.slice(-2) : [];
   const flowRow = hasBothCloud && ids.has('google_flow');
   const bottomRow = [flowRow ? 'google_flow' : billingFirst ? 'kimi' : 'google_billing', 'runpod', 'tikhub', 'deepseek'];
@@ -1580,9 +1761,9 @@ function reconcileQuotaCards(providers) {
   if (!ids.has(selectedQuotaId)) selectedQuotaId = null;
   for (const provider of providers) {
     const id = provider.id;
-    const layout = id === 'antigravity' ? 'card-wide'
+    const layout = provider.quotaType === 'antigravity_quota' ? 'card-wide'
       : provider.refreshMode === 'manual' ? 'card-half'
-      : manualCount && lastPair.includes(provider) && !lastPair.some(p => p.id === 'antigravity') ? 'card-half'
+      : manualCount && lastPair.includes(provider) && !lastPair.some(p => p.quotaType === 'antigravity_quota') ? 'card-half'
       : manualCount ? ''
       : hasBothCloud && ['google_billing', 'tencent_billing'].includes(id) ? 'card-half'
       : useQuarterRow && bottomRow.includes(id) ? 'card-quarter' : '';
@@ -1628,6 +1809,7 @@ let _windowStaleAge = null;  // Y5(2026-09-11)：服务端回退旧缓存的滞�
 let _currentFilter = 'direct';
 let _categoryCounts = {};
 let _agentStatusMap = Object.create(null);
+let _delegatedCalls = null;
 let _statusPhase = 'loading';
 let _statusFresh = false;
 let _lastStatusConfirmed = 0;
@@ -1749,6 +1931,12 @@ function renderAgentCards() {
 
   // 排序：working → waiting → idle，同状态内按最近活跃排
   const offline = _statusPhase !== 'ok' || Date.now() - _lastStatusReceived > 2 * STATUS_INTERVAL_MS;
+  for (const card of document.querySelectorAll('#delegationSection [data-cli]')) {
+    const state = offline ? 'unknown' : _delegatedCalls?.[card.dataset.cli];
+    card.dataset.state = ['working', 'idle'].includes(state) ? state : 'unknown';
+    const labels = {working:'调用中', idle:'未调用', unknown:'待确认'};
+    card.querySelector('span').textContent = _statusPhase === 'loading' ? '正在读取' : labels[card.dataset.state];
+  }
   const statusOrder = {working: 0, waiting: 1, unknown: 2, idle: 3, stale: 4};
   const sorted = Object.keys(agentLatest).sort((a, b) => {
     const sa = visibleAgentStatus(_agentStatusMap[a], offline);
@@ -2167,6 +2355,7 @@ async function fetchAgentStatus() {
       }
     }
     _agentStatusMap = agents;
+    _delegatedCalls = d.delegatedCalls;
     _statusPhase = responseAge > 2 * STATUS_INTERVAL_MS ? 'unavailable' : 'ok';
     _statusFresh = d.statusFresh;
     _lastStatusResponse = d.now;

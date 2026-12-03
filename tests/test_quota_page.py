@@ -107,6 +107,106 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await grid.locator('.card').first.get_attribute('data-provider-card'), 'antigravity')
             self.assertEqual((await ag.bounding_box())['width'], (await codex.bounding_box())['width'])
 
+    async def test_drag_insert_between_cards_and_balanced_two_card_rows(self):
+        providers = [
+            dict(id='codex', label='Codex', baseUrl='', quotaType='codex_usage', refreshMode='auto'),
+            dict(id='antigravity', label='Antigravity · 本地账号', baseUrl='', quotaType='antigravity_quota', refreshMode='auto'),
+            dict(id='antigravity02', label='Antigravity02 · ksiyuna01', baseUrl='', quotaType='antigravity_quota', refreshMode='auto'),
+            dict(id='zhipu', label='智谱', baseUrl='', quotaType='zhipu_quota', refreshMode='auto'),
+            dict(id='neurospark', label='NeuroSpark', baseUrl='', quotaType='neurospark_usage', refreshMode='auto'),
+            dict(id='runpod', label='RunPod', baseUrl='', quotaType='runpod_gpu', refreshMode='auto'),
+            dict(id='tikhub', label='TikHub', baseUrl='', quotaType='tikhub_balance', refreshMode='auto'),
+            dict(id='deepseek', label='DeepSeek', baseUrl='', quotaType='deepseek_balance', refreshMode='auto'),
+            dict(id='google_billing', label='Google Gemini', baseUrl='', quotaType='gcp_billing', refreshMode='manual'),
+            dict(id='tencent_billing', label='腾讯云', baseUrl='', quotaType='tencent_billing', refreshMode='manual'),
+            dict(id='kimi', label='Kimi', baseUrl='', quotaType='kimi_coding_plan', refreshMode='manual'),
+            dict(id='google_flow', label='Google Flow', baseUrl='', quotaType='google_flow_credits', refreshMode='manual'),
+        ]
+        future_ms = int(time.time() * 1000) + 100_000_000
+        quotas = {
+            'codex': {'primaryWindow': {'usedPercent': 20}},
+            'antigravity': {'available': True, 'updatedAt': int(time.time() * 1000),
+                            'buckets': [{'id': 'gemini', 'usedPercent': 10}, {'id': '3p', 'usedPercent': 0}]},
+            'antigravity02': {'available': True, 'updatedAt': int(time.time() * 1000),
+                              'buckets': [{'id': 'gemini', 'usedPercent': 5}, {'id': '3p', 'usedPercent': 0}]},
+            'zhipu': {'code': 200, 'data': {'level': 'max', 'limits': [{'type': 'TOKENS_LIMIT', 'unit': 6, 'percentage': 30, 'nextResetTime': future_ms}]}},
+            'neurospark': {'totalSpend': 1.0, 'todaySpend': 0.0, 'totalCalls': 10, 'todayCalls': 0},
+            'runpod': {'balance': 5.0, 'runningCount': 0, 'podCount': 0, 'pods': []},
+            'tikhub': {'balance': 3.0, 'freeCredit': 0, 'active': True},
+            'deepseek': {'is_available': True, 'balance_infos': [{'currency': 'CNY', 'total_balance': '10.00'}]},
+            'google_billing': {'noSnapshot': True},
+            'tencent_billing': {'noSnapshot': True},
+            'kimi': {'noSnapshot': True},
+            'google_flow': {'noSnapshot': True},
+        }
+        async with quota_page(providers, quotas) as page:
+            await page.locator('[data-page="quota"]').click()
+            grid = page.locator('#providerGrid')
+            await grid.locator('[data-provider-card="deepseek"]').get_by_text('10.00', exact=False).wait_for()
+
+            # 8 auto cards balance into 4 rows of 2 cards (no 3+1 orphan row)
+            async def card_box(pid):
+                return await grid.locator(f'[data-provider-card="{pid}"]').bounding_box()
+
+            ns_box, rp_box, th_box, ds_box = [await card_box(pid) for pid in ('neurospark', 'runpod', 'tikhub', 'deepseek')]
+            self.assertAlmostEqual(ns_box['y'], rp_box['y'], delta=2.0)
+            self.assertAlmostEqual(th_box['y'], ds_box['y'], delta=2.0)
+            self.assertGreater(th_box['y'], ns_box['y'] + 20)
+            self.assertAlmostEqual(ns_box['width'], rp_box['width'], delta=2.0)
+            self.assertAlmostEqual(th_box['width'], ds_box['width'], delta=2.0)
+            self.assertAlmostEqual(ns_box['width'], ds_box['width'], delta=2.0)
+
+            # Drag deepseek onto the LEFT edge of runpod -> inserts between neurospark and runpod (shifts, not swap!)
+            runpod_box = await card_box('runpod')
+            await grid.locator('[data-provider-card="deepseek"] .quota-move').drag_to(
+                grid.locator('[data-provider-card="runpod"]'),
+                target_position={'x': 12, 'y': runpod_box['height'] / 2},
+            )
+            auto_ids = await grid.locator('.card').evaluate_all(
+                '(cards) => cards.slice(0, 8).map(c => c.dataset.providerCard)'
+            )
+            self.assertEqual(auto_ids, [
+                'codex', 'antigravity', 'antigravity02', 'zhipu',
+                'neurospark', 'deepseek', 'runpod', 'tikhub',
+            ])
+
+            # Drag neurospark onto the RIGHT edge of runpod -> inserts between runpod and tikhub
+            await grid.locator('[data-provider-card="runpod"]').scroll_into_view_if_needed()
+            runpod_box = await card_box('runpod')
+            await grid.locator('[data-provider-card="neurospark"] .quota-move').drag_to(
+                grid.locator('[data-provider-card="runpod"]'),
+                target_position={'x': runpod_box['width'] - 12, 'y': runpod_box['height'] / 2},
+            )
+            auto_ids = await grid.locator('.card').evaluate_all(
+                '(cards) => cards.slice(0, 8).map(c => c.dataset.providerCard)'
+            )
+            self.assertEqual(auto_ids, [
+                'codex', 'antigravity', 'antigravity02', 'zhipu',
+                'deepseek', 'runpod', 'neurospark', 'tikhub',
+            ])
+            # Still balanced 2+2 rows after insertion and after reload
+            ds2, rp2, ns2, th2 = [await card_box(pid) for pid in ('deepseek', 'runpod', 'neurospark', 'tikhub')]
+            self.assertAlmostEqual(ds2['y'], rp2['y'], delta=2.0)
+            self.assertAlmostEqual(ns2['y'], th2['y'], delta=2.0)
+            self.assertEqual(await grid.locator('.card.dragging').count(), 0)
+
+            await page.reload()
+            await grid.locator('[data-provider-card="deepseek"]').get_by_text('10.00', exact=False).wait_for()
+            reloaded_ids = await grid.locator('.card').evaluate_all(
+                '(cards) => cards.slice(0, 8).map(c => c.dataset.providerCard)'
+            )
+            self.assertEqual(reloaded_ids, auto_ids)
+
+            # Cross-group drag (auto -> manual) is ignored
+            await grid.locator('[data-provider-card="deepseek"] .quota-move').drag_to(
+                grid.locator('[data-provider-card="kimi"]'),
+                target_position={'x': 12, 'y': 20},
+            )
+            after_cross = await grid.locator('.card').evaluate_all(
+                '(cards) => cards.slice(0, 8).map(c => c.dataset.providerCard)'
+            )
+            self.assertEqual(after_cross, auto_ids)
+
     async def test_flow_keeps_balance_and_success_time_on_failure(self):
         provider = dict(id='google_flow', label='Google Flow', baseUrl='https://flow.google.com/', quotaType='google_flow_credits', refreshMode='manual')
         payload = {'credits': 4321, 'quotaFetchedAt': 1700000000000}
@@ -328,6 +428,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                         'label': 'Gemini 5小时窗口',
                         'unit': 3,
                         'usedPercent': 22.5,
+                        'remainingFraction': 0.775,
                         'resetAtMs': int(time.time() * 1000) + 10_000_000,
                         'disabled': False,
                     },
@@ -344,6 +445,7 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                         'label': 'Claude/GPT 5小时窗口',
                         'unit': 3,
                         'usedPercent': 0.0,
+                        'remainingFraction': 1,
                         'resetAtMs': None,
                         'disabled': False,
                     },
@@ -351,7 +453,8 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
                         'id': '3p-weekly',
                         'label': 'Claude/GPT 周额度',
                         'unit': 6,
-                        'usedPercent': 0.0,
+                        'usedPercent': 5.0,
+                        'remainingFraction': 0.95,
                         'resetAtMs': None,
                         'disabled': False,
                     },
@@ -376,6 +479,14 @@ class QuotaPageTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn('6.2%', updated_text)
             self.assertIn('Claude/GPT 5小时窗口', updated_text)
             self.assertIn('Claude/GPT 周额度', updated_text)
+            claude_rows = page.locator('[data-provider-card="antigravity"] .ag-col').nth(1).locator('.quota-cycle')
+            full_row, used_row = await claude_rows.all_inner_texts()
+            self.assertIn('0%', full_row)
+            self.assertIn('暂无恢复倒计时', full_row)
+            self.assertNotIn('待确认', full_row)
+            self.assertIn('5%', used_row)
+            self.assertIn('待确认', used_row)
+            self.assertNotIn('暂无恢复倒计时', used_row)
             self.assertIn('AI Credits 余额', updated_text)
             self.assertIn('42', updated_text)
 

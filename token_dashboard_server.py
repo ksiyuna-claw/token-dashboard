@@ -54,6 +54,7 @@ from dashboard_quota import (
     codex_valid_pct as _codex_valid_pct,
     get_providers as _dq_get_providers,
     fetch_quota as _dq_fetch_quota,
+    secondary_antigravity_quota,
     refresh_antigravity_snapshot as _dq_refresh_antigravity,
 )
 from dashboard_review import ReviewRoutes
@@ -531,7 +532,7 @@ def _is_gateway_cmd(cmd):
     实测生产命令行为 `node .../openclaw/dist/index.js gateway --port 18789`。
     原 _find_gateway_pids 用无尾空格的 ' gateway' 子串匹配，会误匹配命令行里
     恰好引用了这两个字符串的巡检/grep 进程（审查实测误配），收紧到词级匹配。"""
-    return 'openclaw/dist/index.js' in cmd and (' gateway ' in cmd or cmd.rstrip().endswith(' gateway'))
+    return bool(re.match(r'^(?:\S*/)?node\s+(?:\S*/)?openclaw/dist/index\.js\s+gateway(?:\s|$)', cmd))
 
 def _gateway_health():
     """读 Gateway 进程 RSS + uptime + 下次 04:00 重启倒计时
@@ -1174,7 +1175,7 @@ def _ps_snapshot():
             return _ps_snapshot_cache['rows']
     try:
         r = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,etime=,rss=,command='],
-                           capture_output=True, text=True, timeout=5)
+                           capture_output=True, text=True, errors='replace', timeout=5, check=True)
         rows = []
         for line in r.stdout.split('\n'):
             parts = line.strip().split(None, 4)
@@ -1237,6 +1238,23 @@ def _gateway_derived_pids(rows, gateway_pids):
                 break
             hops += 1
     return derived
+
+def _delegated_calls(rows):
+    """Match the documented bridge CLI invocations in the gateway's live process tree."""
+    gateways = _find_gateway_pids(rows)
+    if not gateways:
+        return {'codex': 'unknown', 'agy': 'unknown'}
+    derived = _gateway_derived_pids(rows, gateways)
+    states = {'codex': 'idle', 'agy': 'idle'}
+    for pid, _, _, _, cmd in rows:
+        if pid not in derived:
+            continue
+        if re.match(r'^(?:\S*/)?codex\s+exec(?:\s|$)', cmd):
+            states['codex'] = 'working'
+        elif re.match(r'^(?:\S*/)?agy\s+(?:-p|--print)(?:\s|=|$)', cmd):
+            states['agy'] = 'working'
+    return states
+
 
 # ── 系统任务栏（2026-08-20）：非Gateway衍生的定时任务进程可见性，仅看板网页可见，不进TG推送 ──
 # 语义边界：虾卡片 = LLM turn + Gateway衍生exec（token相关）；系统任务栏 = 机器上的
@@ -1821,6 +1839,17 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
             if self._require_auth():
                 self.review_post(req_path)
             return
+        if req_path == '/quota/antigravity02/refresh':
+            if not self._require_auth():
+                return
+            provider = next((p for p in _get_providers() if p['id'] == 'antigravity02'), None)
+            if not provider:
+                self._send_json(404, {'error': '副号未配置'})
+                return
+            automatic = parse_qs(urlsplit(self.path).query).get('mode') == ['auto']
+            self._send_json(*secondary_antigravity_quota(provider, _ANTIGRAVITY_SNAPSHOT_PATH,
+                                                         refresh=True, automatic=automatic))
+            return
         if req_path == '/quota/antigravity/refresh':
             if not self._require_auth():
                 return
@@ -2016,6 +2045,7 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
                     'lastConfirmedAt': min(model_feed['checkedAt'], bg_checked) if model_feed.get('checkedAt') and bg_checked else None,
                     'activeRunAgents': sorted(aid for aid, row in model_feed['agents'].items()
                                               if row['state'] == 'working' and not model_feed['stale']),
+                    'delegatedCalls': _delegated_calls(_ps_snapshot()),
                     'gatewayHealth': _gateway_health(), 'hermesHealth': _hermes_health(),
                 }
             except Exception as e:
