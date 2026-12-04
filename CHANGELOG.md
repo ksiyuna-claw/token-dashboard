@@ -1,5 +1,11 @@
 # Token Dashboard 变更日志
 
+## 2026-12-04 定时任务接入 T3 scheduled_tasks
+
+`/cron-json` 新增只读采集 `~/.t3/userdata/statev2.sqlite` 的 `scheduled_tasks` 表（`mode=ro` + 60 秒缓存 + 缺库/缺表安全降级），关联 `projection_projects` 返回所属项目名、中文可读周期、模型与执行状态。运维与任务（`#ops`）新增「🤖 T3 定时任务」折叠区块，支持启用/停用分组折叠与异常汇总到顶部角标。
+
+全量 94 项单元测试通过（含新增 `tests/test_t3_scheduled_tasks.py` 3 项用例）；重启 `com.openclaw.token-dashboard` 后，本机 `/cron-json` 实测返回真实 T3 定时任务「每日一文：你可能不知道的事」（`T3办公室` / `每天 09:00` / `ok`）。
+
 ## 2026-12-04 精简两张 Antigravity 额度卡
 
 模型窗口标题去掉重复的「剩余」百分比。两个账号的官方快照均为 Claude/GPT 五小时、周额度已用 0%，重置时间为 Unix 纪元占位值。额度全满、无受限标记且缺少有效重置时间时，合并时间提示为「暂无恢复倒计时」。已有消耗但缺少重置时间时仍显示「待确认」。

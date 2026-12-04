@@ -1472,6 +1472,202 @@ def _get_openclaw_cron():
     all_jobs.sort(key=lambda j: (agent_order.get(j.get('agentId', ''), 99), j.get('name', '')))
     return all_jobs
 
+
+_T3_STATE_DB_PATH = os.path.expanduser('~/.t3/userdata/statev2.sqlite')
+_T3_WEEKDAY_CN = {0: '日', 1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六'}
+
+
+def _parse_iso_to_ms(value):
+    """将 ISO8601 时间字符串转为毫秒时间戳，无法解析时返回 None。"""
+    if not value or not isinstance(value, str):
+        return None
+    import datetime as _dt
+    s = value.strip()
+    if s.endswith('Z'):
+        s = s[:-1] + '+00:00'
+    try:
+        dt = _dt.datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=_dt.timezone.utc)
+        return int(dt.timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def _t3_schedule_to_human(schedule_raw):
+    """将 T3 scheduled_tasks.schedule_json 转为中文可读周期。"""
+    if isinstance(schedule_raw, str):
+        try:
+            sched = json.loads(schedule_raw)
+        except Exception:
+            return schedule_raw or '-'
+    elif isinstance(schedule_raw, dict):
+        sched = schedule_raw
+    else:
+        return '-'
+    if not isinstance(sched, dict):
+        return '-'
+
+    stype = str(sched.get('type') or '').strip()
+    if stype == 'fixed_time':
+        tod = str(sched.get('timeOfDay') or '').strip() or '?'
+        weekdays = sched.get('weekdays')
+        if isinstance(weekdays, list) and weekdays:
+            uniq = sorted({int(w) for w in weekdays if isinstance(w, int) and 0 <= w <= 6})
+            if len(uniq) == 7:
+                return f'每天 {tod}'
+            if uniq == [1, 2, 3, 4, 5]:
+                return f'工作日 {tod}'
+            if uniq == [0, 6]:
+                return f'周末 {tod}'
+            if uniq:
+                days = '/'.join(_T3_WEEKDAY_CN[w] for w in uniq)
+                return f'每周{days} {tod}'
+        return f'每天 {tod}'
+    if stype == 'interval':
+        every_ms = sched.get('everyMs')
+        if isinstance(every_ms, (int, float)) and every_ms > 0:
+            mins = int(round(every_ms / 60000))
+            if mins < 60:
+                return f'每{max(1, mins)}分钟'
+            if mins % 1440 == 0:
+                return f'每{mins // 1440}天'
+            if mins % 60 == 0:
+                return f'每{mins // 60}小时'
+            return f'每{mins // 60}小时{mins % 60}分'
+        return '周期触发'
+    if stype == 'once':
+        run_at = sched.get('runAt')
+        ms = _parse_iso_to_ms(run_at)
+        if ms is not None:
+            import datetime as _dt
+            tz_bj = _dt.timezone(_dt.timedelta(hours=8))
+            dt = _dt.datetime.fromtimestamp(ms / 1000.0, tz_bj)
+            return f'单次 {dt.strftime("%Y-%m-%d %H:%M")}'
+        return f'单次 {run_at}' if run_at else '单次触发'
+    if stype == 'webhook':
+        return 'Webhook 触发'
+    return stype or '-'
+
+
+def _read_t3_scheduled_tasks(db_path=None):
+    """只读读取 T3 Code 本地 statev2.sqlite 的 scheduled_tasks 表。缺库/缺表/异常均降级返回空列表。"""
+    from contextlib import closing
+    from pathlib import Path
+
+    path = Path(db_path or _T3_STATE_DB_PATH).expanduser()
+    if not path.is_file():
+        return []
+    try:
+        uri = path.resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True, timeout=1.0)) as conn:
+            tables = {
+                row[0]
+                for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+            }
+            if 'scheduled_tasks' not in tables:
+                return []
+
+            cols = {row[1] for row in conn.execute('PRAGMA table_info(scheduled_tasks)')}
+            has_projects = 'projection_projects' in tables
+
+            proj_map = {}
+            if has_projects:
+                try:
+                    for pid, ptitle in conn.execute('SELECT project_id, title FROM projection_projects'):
+                        if pid:
+                            proj_map[pid] = ptitle or ''
+                except sqlite3.Error:
+                    proj_map = {}
+
+            wanted = [
+                'task_id', 'title', 'enabled', 'schedule_json', 'project_id',
+                'model_selection_json', 'next_run_at', 'last_run_at',
+                'last_run_status', 'last_run_error', 'run_count',
+            ]
+            select_cols = [c for c in wanted if c in cols]
+            if not select_cols:
+                return []
+
+            rows = conn.execute(f"SELECT {', '.join(select_cols)} FROM scheduled_tasks").fetchall()
+            jobs = []
+            for raw_row in rows:
+                item = dict(zip(select_cols, raw_row))
+                tid = str(item.get('task_id') or '')
+                title = str(item.get('title') or '').strip() or tid or '未命名任务'
+                enabled = bool(item.get('enabled'))
+                pid = item.get('project_id') or ''
+                project_name = proj_map.get(pid) or (pid if pid else '全局')
+
+                sched_raw = item.get('schedule_json')
+                sched_type = ''
+                if isinstance(sched_raw, str):
+                    try:
+                        sched_obj = json.loads(sched_raw)
+                        if isinstance(sched_obj, dict):
+                            sched_type = str(sched_obj.get('type') or '')
+                    except Exception:
+                        pass
+
+                model_name = ''
+                provider_instance = ''
+                ms_raw = item.get('model_selection_json')
+                if isinstance(ms_raw, str) and ms_raw.strip():
+                    try:
+                        ms_obj = json.loads(ms_raw)
+                        if isinstance(ms_obj, dict):
+                            model_name = str(ms_obj.get('model') or '')
+                            provider_instance = str(ms_obj.get('instanceId') or ms_obj.get('provider') or '')
+                    except Exception:
+                        pass
+
+                raw_status = str(item.get('last_run_status') or '').strip().lower()
+                if raw_status in ('succeeded', 'ok', 'completed'):
+                    norm_status = 'ok'
+                elif raw_status in ('failed', 'error', 'errored', 'timed_out'):
+                    norm_status = 'error'
+                elif raw_status in ('running', 'in_progress', 'queued', 'starting'):
+                    norm_status = 'running'
+                else:
+                    norm_status = 'unknown'
+
+                run_count = item.get('run_count')
+                try:
+                    run_count = int(run_count) if run_count is not None else 0
+                except (TypeError, ValueError):
+                    run_count = 0
+
+                jobs.append({
+                    'id': tid,
+                    'name': title,
+                    'project': project_name,
+                    'enabled': enabled,
+                    'scheduleType': sched_type,
+                    'scheduleHuman': _t3_schedule_to_human(sched_raw),
+                    'lastRunAtMs': _parse_iso_to_ms(item.get('last_run_at')),
+                    'nextRunAtMs': _parse_iso_to_ms(item.get('next_run_at')),
+                    'lastRunStatus': norm_status,
+                    'lastRunError': str(item.get('last_run_error') or ''),
+                    'runCount': run_count,
+                    'model': model_name,
+                    'providerInstance': provider_instance,
+                })
+
+            jobs.sort(key=lambda j: (
+                0 if j['enabled'] else 1,
+                j['nextRunAtMs'] if j['nextRunAtMs'] is not None else float('inf'),
+                j['name'],
+            ))
+            return jobs
+    except (sqlite3.Error, OSError):
+        return []
+
+
+@cached(60)
+def _get_t3_scheduled_tasks():
+    """带 60s 缓存的 T3 定时任务列表。"""
+    return _read_t3_scheduled_tasks()
+
 def _cron_expr_to_human(expr):
     """将 cron 表达式转为人类可读描述"""
     if not expr:
@@ -2054,6 +2250,7 @@ class H(ReviewRoutes, http.server.SimpleHTTPRequestHandler):
         elif req_path == '/cron-json':
             data = {
                 'openclawCron': _get_openclaw_cron(),
+                't3Scheduled': _get_t3_scheduled_tasks(),
                 'crontab': _get_crontab(),
                 'launchAgents': _get_launch_agents(),
                 'heartbeats': _get_heartbeats(),

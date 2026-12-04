@@ -638,6 +638,10 @@
     <summary><span class="fold-arrow">▶</span>📋 OpenClaw 定时任务<span class="fold-count" id="sumOpenclaw">…</span></summary>
     <div class="fold-body"><div class="cron-table"><table><thead><tr><th>任务名</th><th>Agent</th><th>用途</th><th>周期</th><th>上次执行</th><th>状态</th><th>下次执行</th><th>模型</th></tr></thead><tbody id="cronOpenclawBody"><tr><td colspan="8" class="loading">正在获取...</td></tr></tbody></table></div></div>
   </details>
+  <details class="cron-fold" id="foldT3">
+    <summary><span class="fold-arrow">▶</span>🤖 T3 定时任务<span class="fold-count" id="sumT3">…</span></summary>
+    <div class="fold-body"><div class="cron-table"><table><thead><tr><th>任务名</th><th>项目</th><th>周期</th><th>上次执行</th><th>状态</th><th>下次执行</th><th>模型</th></tr></thead><tbody id="cronT3Body"><tr><td colspan="7" class="loading">正在获取...</td></tr></tbody></table></div></div>
+  </details>
   <details class="cron-fold" id="foldCrontab">
     <summary><span class="fold-arrow">▶</span>⚙️ 系统 Crontab<span class="fold-count" id="sumCrontab">…</span></summary>
     <div class="fold-body"><div class="cron-table"><table><thead><tr><th>用途</th><th>周期</th><th>命令 <small style="color:var(--dim)">（点击展开）</small></th></tr></thead><tbody id="cronCrontabBody"><tr><td colspan="3" class="loading">正在获取...</td></tr></tbody></table></div></div>
@@ -653,7 +657,7 @@
   <tr><td>📊 运营监控</td><td>每2分钟 / 失败15秒重试</td><td>邮箱监控状态轮询（保留上次正常显示）</td></tr>
   <tr><td>💳 额度与费用</td><td>自动组约 5 分钟，手动组按需刷新</td><td>逐卡更新，最多同时查询 3 张。保留上次成功结果，只有自动组会自动重试</td></tr>
   <tr><td>📂 活跃项目</td><td>每2分钟 + 手动扫盘</td><td>活跃项目 项目状态.md 只读扫盘（支持 ?refresh=1 即时重扫）</td></tr>
-  <tr><td>⚙️ 运维与任务</td><td>每5分钟 / 每15秒</td><td>定时任务四层（5分钟）+ 系统任务进程（15秒）</td></tr>
+  <tr><td>⚙️ 运维与任务</td><td>每5分钟 / 每15秒</td><td>定时任务五层（5分钟）+ 系统任务进程（15秒）</td></tr>
   </tbody></table></div></div>
   <details class="cron-fold" id="heartbeatTableWrap" style="display:none">
     <summary><span class="fold-arrow">▶</span>🫀 心跳配置<span class="fold-count" id="sumHeartbeat">…</span></summary>
@@ -2146,10 +2150,10 @@ function humanPeriod(expr, tz) {
 }
 
 // ── 停用组折叠（2026-09-07 方案②/③）：状态跨5分钟轮询保持，不因刷新弹回 ──
-const _disOpen = { openclaw: false, crontab: false, launch: false };
+const _disOpen = { openclaw: false, t3: false, crontab: false, launch: false };
 function _cap(layer) { return layer.charAt(0).toUpperCase() + layer.slice(1); }
 function disBodyId(layer) {
-  return layer === 'openclaw' ? 'cronOpenclawBody' : layer === 'crontab' ? 'cronCrontabBody' : 'cronLaunchBody';
+  return layer === 'openclaw' ? 'cronOpenclawBody' : layer === 't3' ? 'cronT3Body' : layer === 'crontab' ? 'cronCrontabBody' : 'cronLaunchBody';
 }
 function toggleDis(layer) {
   _disOpen[layer] = !_disOpen[layer];
@@ -2174,22 +2178,27 @@ async function fetchCron() {
     const ocAct = ocAll.filter(j => j.enabled);
     const ocDis = ocAll.filter(j => !j.enabled);
     const errN = ocAll.filter(j => j.consecutiveErrors >= 2).length;
+    const t3All = d.t3Scheduled || [];
+    const t3Act = t3All.filter(j => j.enabled);
+    const t3Dis = t3All.filter(j => !j.enabled);
+    const t3ErrN = t3Act.filter(j => j.lastRunStatus === 'error').length;
     const ctAll = d.crontab || [];
     const ctAct = ctAll.filter(c => c.enabled);
     const ctDis = ctAll.filter(c => !c.enabled);
     const laAll = d.launchAgents || [];
     const laOn = laAll.filter(a => a.status === 'running' || a.status === 'loaded');
     const laStop = laAll.filter(a => a.status === 'stopped');
-    document.getElementById('cronSubtitle').textContent = `OpenClaw ${ocAct.length} 启用/${ocDis.length} 停用 · Crontab ${ctAct.length} 活跃/${ctDis.length} 停用 · 服务 ${laOn.length} 在役/${laStop.length} 停止`;
+    document.getElementById('cronSubtitle').textContent = `OpenClaw ${ocAct.length} 启用/${ocDis.length} 停用 · T3 ${t3Act.length} 启用/${t3Dis.length} 停用 · Crontab ${ctAct.length} 活跃/${ctDis.length} 停用 · 服务 ${laOn.length} 在役/${laStop.length} 停止`;
 
     const opsBadge = document.getElementById('pageBadgeOps');
+    const totalErrN = errN + t3ErrN;
     if (opsBadge) {
-      if (errN > 0) {
-        opsBadge.textContent = '❌' + errN;
+      if (totalErrN > 0) {
+        opsBadge.textContent = '❌' + totalErrN;
         opsBadge.style.background = 'rgba(248,81,73,0.22)';
         opsBadge.style.color = 'var(--red)';
       } else {
-        opsBadge.textContent = String(ocAct.length + ctAct.length + laOn.length);
+        opsBadge.textContent = String(ocAct.length + t3Act.length + ctAct.length + laOn.length);
         opsBadge.style.background = '';
         opsBadge.style.color = '';
       }
@@ -2198,6 +2207,7 @@ async function fetchCron() {
     // 各层折叠摘要（2026-09-07 方案③：默认视图短，只看计数+异常，点开看明细）
     const setSum = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
     setSum('sumOpenclaw', `${ocAct.length} 启用 · ${ocDis.length} 停用` + (errN > 0 ? ` · <span style="color:var(--red);font-weight:700">❌${errN} 异常</span>` : ' · ✅无异常'));
+    setSum('sumT3', `${t3Act.length} 启用 · ${t3Dis.length} 停用` + (t3ErrN > 0 ? ` · <span style="color:var(--red);font-weight:700">❌${t3ErrN} 异常</span>` : ' · ✅无异常'));
     setSum('sumCrontab', `${ctAct.length} 活跃 · ${ctDis.length} 停用`);
     setSum('sumLaunch', `${laOn.length} 在役 · ${laStop.length} 停止`);
 
@@ -2242,6 +2252,60 @@ async function fetchCron() {
     }
     document.getElementById('cronOpenclawBody').innerHTML = html || '<tr><td colspan="8" class="empty-msg">无定时任务</td></tr>';
     applyDisState('openclaw');
+
+    // T3 定时任务表：活跃行 + 已停用折叠组
+    html = '';
+    for (const j of t3Act) {
+      const cls = j.lastRunStatus === 'error' ? 'cron-row-error' : '';
+      let statusHtml;
+      if (j.lastRunStatus === 'ok') {
+        const tip = j.runCount > 0 ? ` title="累计执行 ${j.runCount} 次"` : '';
+        statusHtml = `<span class="cron-status-ok"${tip}>✅</span>`;
+      } else if (j.lastRunStatus === 'error') {
+        const tip = j.lastRunError ? ` title="${mEsc(j.lastRunError)}"` : '';
+        statusHtml = `<span class="cron-status-error"${tip}>❌ 失败</span>`;
+      } else if (j.lastRunStatus === 'running') {
+        statusHtml = '<span style="color:var(--yellow)">🔄 运行中</span>';
+      } else {
+        statusHtml = '<span class="cron-status-unknown">❓</span>';
+      }
+      const modelTitle = [j.providerInstance, j.model].filter(Boolean).join(' · ');
+      const modelHtml = j.model
+        ? `<span title="${mEsc(modelTitle)}">${modelAbbr(j.model)}</span>`
+        : '<span title="未指定，继承项目/默认模型" style="color:var(--dim)">默认</span>';
+      html += `<tr class="${cls}">
+        <td><strong>${mEsc(j.name)}</strong></td>
+        <td><span style="font-size:11px;color:var(--dim)">${mEsc(j.project||'—')}</span></td>
+        <td>${mEsc(j.scheduleHuman||'-')}</td>
+        <td>${tsToTime(j.lastRunAtMs)}</td>
+        <td>${statusHtml}</td>
+        <td>${tsToTime(j.nextRunAtMs)}</td>
+        <td style="font-size:11px">${modelHtml}</td>
+      </tr>`;
+    }
+    if (t3Dis.length > 0) {
+      html += disToggleRow('t3', 7, t3Dis.length);
+      for (const j of t3Dis) {
+        const modelTitle = [j.providerInstance, j.model].filter(Boolean).join(' · ');
+        const modelHtml = j.model
+          ? `<span title="${mEsc(modelTitle)}">${modelAbbr(j.model)}</span>`
+          : '—';
+        html += `<tr class="dis-row" data-layer="t3" style="display:none">
+        <td><span style="text-decoration:line-through">${mEsc(j.name)}</span></td>
+        <td><span style="font-size:11px">${mEsc(j.project||'—')}</span></td>
+        <td>${mEsc(j.scheduleHuman||'-')}</td>
+        <td>${tsToTime(j.lastRunAtMs)}</td>
+        <td>⏸ 已停用</td>
+        <td>—</td>
+        <td style="font-size:11px">${modelHtml}</td>
+      </tr>`;
+      }
+    }
+    const t3Body = document.getElementById('cronT3Body');
+    if (t3Body) {
+      t3Body.innerHTML = html || '<tr><td colspan="7" class="empty-msg">无 T3 定时任务</td></tr>';
+      applyDisState('t3');
+    }
 
     // Crontab 表：活跃行 + 已停用折叠组（注释行停用条目：保留 schedule/purpose/停用日期/原因）
     html = '';
