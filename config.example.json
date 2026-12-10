@@ -41,5 +41,6 @@
         "example_script.py"
       ]
     }
-  ]
+  ],
+  "suggestion_box_dir": "./suggestion_box"
 }

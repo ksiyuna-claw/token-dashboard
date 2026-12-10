@@ -16,6 +16,7 @@
 | **📊 运营监控** | 实时展示多 Agent 在线/工作/空闲状态与活动流、本机 CPU / 内存 / Swap / 磁盘 / 系统负载健康状态。 |
 | **📂 活跃项目扫盘** | 只读扫描你配置的本地项目目录中的 `项目状态.md`，自动汇总项目进度与最后更新时间。 |
 | **⚙️ 定时任务与系统监控** | 自动聚合 `crontab`、macOS `launchctl`、`openclaw cron` 以及自定义后台进程状态，一览全机自动化任务。 |
+| **📮 Agent 意见箱** | 只读展示由各 AI Agent 沉淀的待审规则建议（`待审规则建议.md`）与按月归档记录（`已审归档/YYYY-MM.md`），方便统一复盘与采纳。 |
 | **🔐 可选公网认证** | 默认仅监听 `127.0.0.1:18888`；如需配合 Cloudflare Tunnel / Nginx 暴露外网，可通过 `.env` 或环境变量启用 JWT 登录保护与 `DASHBOARD_ALLOWED_ORIGINS` 白名单。 |
 
 ---
@@ -70,6 +71,7 @@ python3 token_dashboard_server.py
 | `DASHBOARD_ALLOWED_ORIGINS` | 本地地址 | 允许的跨域/公网 Origin（逗号分隔，如 `https://dash.example.com`） |
 | `DASHBOARD_EXTRA_DISK_PATH` | 空 | 可选：额外监控的外置盘/数据盘挂载路径（如 `/Volumes/Data`） |
 | `DASHBOARD_OPS_ROOT` | 空 | 可选：外部运维状态 JSON 目录 |
+| `DASHBOARD_SUGGESTION_BOX_DIR` | `./suggestion_box` | 可选：Agent 意见箱目录（含 `待审规则建议.md` 与 `已审归档/`） |
 
 ---
 
@@ -85,6 +87,7 @@ token-dashboard/
 ├── dashboard_background.py     # 后台工作进程状态追踪
 ├── dashboard_status.py         # Agent 状态汇总
 ├── dashboard_projects.py       # 活跃项目只读扫盘解析
+├── dashboard_suggestions.py    # Agent 意见箱与月度归档解析
 ├── dashboard_ops.py            # 定时任务（cron / launchd）与运维状态采集
 ├── dashboard_auth.py           # JWT 无状态认证与登录限流
 ├── dashboard_static.py         # 静态页面发布

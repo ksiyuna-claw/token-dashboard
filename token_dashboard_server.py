@@ -57,6 +57,7 @@ from dashboard_quota import (
     refresh_antigravity_snapshot as _dq_refresh_antigravity,
 )
 from dashboard_projects import scan_active_projects as _scan_active_projects
+from dashboard_suggestions import read_suggestion_box
 from dashboard_ops import (
     collect_ops_overview as _collect_ops_overview,
     classify_launch_agent as _classify_launch_agent,
@@ -1977,6 +1978,9 @@ class H(DashboardStaticRoutes, http.server.SimpleHTTPRequestHandler):
             except Exception as e:
                 data = {'error': str(e)}
             self._send_json(200, data)
+        elif req_path == '/suggestion-box':
+            data = read_suggestion_box()
+            self._send_json(200, data, {'Cache-Control': 'private, no-store'})
         elif req_path == '/system-tasks':
             """系统任务栏数据（非Gateway衍生的定时任务进程，仅看板可见，不进TG推送）"""
             try:

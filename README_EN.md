@@ -16,6 +16,7 @@ A lightweight, zero-framework (pure Python standard library + single-file fronte
 | **📊 Operations Monitor** | Live multi-agent status (working / idle / waiting), activity feed, and host health metrics (CPU, Memory, Swap, Disk, Load Average). |
 | **📂 Active Projects Scanner** | Read-only scanner for project status markdown files (`项目状态.md`) across configurable local directories. |
 | **⚙️ Scheduled Tasks & Ops** | Unified overview of `crontab`, macOS `launchctl`, `openclaw cron`, and custom background processes. |
+| **📮 Agent Suggestion Box** | Read-only viewer for agent-submitted workflow proposals (`待审规则建议.md`) and monthly Markdown archives (`已审归档/YYYY-MM.md`). |
 | **🔐 Optional Auth** | Binds to `127.0.0.1:18888` by default. Supports stateless JWT authentication and `DASHBOARD_ALLOWED_ORIGINS` when exposed behind a reverse proxy or Cloudflare Tunnel. |
 
 ---
@@ -51,6 +52,7 @@ Open `http://127.0.0.1:18888` in your browser.
 | `DASHBOARD_ALLOWED_ORIGINS` | localhost | Comma-separated allowed origins (e.g. `https://dash.example.com`) |
 | `DASHBOARD_EXTRA_DISK_PATH` | *(empty)* | Optional extra volume/disk mount path to monitor |
 | `DASHBOARD_OPS_ROOT` | *(empty)* | Optional external ops status JSON directory |
+| `DASHBOARD_SUGGESTION_BOX_DIR` | `./suggestion_box` | Optional directory containing Markdown suggestion box & monthly archives |
 
 ---
 

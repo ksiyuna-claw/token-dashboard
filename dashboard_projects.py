@@ -5,6 +5,7 @@ import re
 import time
 
 from dashboard_quota import load_project_config
+from dashboard_suggestions import read_pending_rules
 
 STATUS_FILENAME = '项目状态.md'
 MAX_FILE_BYTES = 256 * 1024
@@ -346,7 +347,7 @@ def count_pending_rules(rules_path=None):
     if not rules_path:
         return {'available': False, 'pendingCount': 0}
     try:
-        count = len({'count': 0, 'items': []})
+        count = len(read_pending_rules(rules_path))
     except (OSError, UnicodeError):
         return {'available': False, 'pendingCount': 0}
     return {'available': True, 'pendingCount': count}

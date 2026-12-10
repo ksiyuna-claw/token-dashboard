@@ -509,6 +509,7 @@
   <button type="button" class="page-tab" data-page="quota" role="tab" aria-selected="false" onclick="switchPageTab('quota')">💳 额度与费用<span class="tab-badge" id="pageBadgeQuota"></span></button>
   <button type="button" class="page-tab" data-page="projects" role="tab" aria-selected="false" onclick="switchPageTab('projects')">📂 活跃项目<span class="tab-badge" id="pageBadgeProjects">0</span></button>
   <button type="button" class="page-tab" data-page="ops" role="tab" aria-selected="false" onclick="switchPageTab('ops')">⚙️ 运维与任务<span class="tab-badge" id="pageBadgeOps">…</span></button>
+      <button type="button" class="page-tab" id="suggestions-tab" data-page="suggestions" role="tab" aria-controls="page-suggestions" aria-selected="false" onclick="switchPageTab('suggestions')">📮 意见箱</button>
   </div>
 
 <div id="toolbox-nav" class="review-hub-bar" role="tablist" aria-label="自媒体工具箱" hidden>
@@ -520,7 +521,26 @@
 </div>
 
 
-<div class="page-panel" id="page-monitor">
+<div class="page-panel hidden" id="page-suggestions" role="tabpanel" aria-labelledby="suggestions-tab">
+  <header class="suggestions-head">
+    <div>
+      <h2>📮 Agent 意见箱</h2>
+      <p>查看全厂规则提案和审定结果</p>
+    </div>
+    <button type="button" id="suggestions-refresh">刷新意见箱</button>
+  </header>
+  <p id="suggestions-status" role="status"></p>
+  <section class="suggestions-section" id="suggestions-pending-section" aria-labelledby="suggestions-pending-heading" hidden>
+    <h3 id="suggestions-pending-heading">待审建议 <span class="tag tag-yellow" id="suggestions-pending-count"></span></h3>
+    <div class="suggestions-list" id="suggestions-pending"></div>
+  </section>
+  <section class="suggestions-section" id="suggestions-archive-section" aria-labelledby="suggestions-archive-heading" hidden>
+    <h3 id="suggestions-archive-heading">已审归档 <span class="tag tag-dim" id="suggestions-archive-count"></span></h3>
+    <div class="suggestions-list" id="suggestions-archives"></div>
+  </section>
+</div>
+
+  <div class="page-panel" id="page-monitor">
 <div class="section">
   <div class="section-title">🤖 多 Agent 实时状态 <span id="agentStatusSummary" aria-live="polite" style="font-size:12px;color:var(--dim);font-weight:normal;margin-left:8px">正在读取</span></div>
   <div class="tab-bar" id="sessionTabs">
