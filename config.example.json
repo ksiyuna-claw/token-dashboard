@@ -1,0 +1,45 @@
+{
+  "zhipu": {
+    "overseas_key": "",
+    "domestic_key": ""
+  },
+  "deepseek_key": "",
+  "openrouter_key": "",
+  "runpod_key": "",
+  "google_flow_account": "",
+  "antigravity_secondary_account": "",
+  "google_colab": {
+    "enabled": false,
+    "label": "Google Colab"
+  },
+  "gcp_billing": {
+    "sa_path": "",
+    "dataset": "",
+    "label": "Google Gemini (Paid API)"
+  },
+  "tencent_billing": {
+    "secret_id": "",
+    "secret_key": "",
+    "label": "Tencent Cloud"
+  },
+  "project_roots": [
+    {
+      "label": "Projects",
+      "path": "~/projects"
+    }
+  ],
+  "telegram": {
+    "bot_token": "",
+    "chat_id": ""
+  },
+  "system_tasks": [
+    {
+      "name": "Example Cron Job",
+      "owner": "System",
+      "period": "Every 30 min",
+      "match": [
+        "example_script.py"
+      ]
+    }
+  ]
+}

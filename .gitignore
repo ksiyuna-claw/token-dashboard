@@ -1,0 +1,17 @@
+# Local config & secrets
+config.json
+.env
+.env.*
+data/
+*.key
+*.pem
+
+# Runtime logs & caches
+*.log
+*.bak
+.cache/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.DS_Store
